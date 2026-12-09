@@ -27,7 +27,7 @@ from doc_parser.layout_parser import pdf_parser, xlsx_parser, csv_parser, pic_pa
 from doc_parser.layout_parser import pptx_parser, txt_parser, xls_parser, docx_parser
 from server.protocol.standard_domtree import StandardDomTree
 from services.constants import OPENAI_API_KEY, OPENAPI_HOST
-from services.constants import HTTP_TIMEOUT_SECONDS, ParseType
+from services.constants import FILE_DOWNLOAD_TIMEOUT_SECONDS, HTTP_TIMEOUT_SECONDS, ParseType
 from settings.ini_config import config
 from utils import general_util
 from utils.docx2pdf_util import convert_docx_to_pdf
@@ -268,7 +268,7 @@ def domtree_parse_and_callback(file_id, file_name: str, contents: bytes, callbac
 def file_api_retrieve_file(file_id):
     url = f"{FILE_API_URL}/v1/files/{file_id}/content"
     headers = {"Authorization": f"Bearer {OPENAI_API_KEY}"}
-    response = requests.get(url, headers=headers, timeout=HTTP_TIMEOUT_SECONDS)
+    response = requests.get(url, headers=headers, timeout=FILE_DOWNLOAD_TIMEOUT_SECONDS)
     return response.content
 
 
