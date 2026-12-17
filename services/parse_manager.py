@@ -36,17 +36,6 @@ import urllib.parse
 
 logger = logger_context.get_logger()
 
-
-def _sanitize_unicode(value):
-    """Replace invalid Unicode surrogate characters before JSON/HTTP encoding."""
-    if isinstance(value, str):
-        return value.encode("utf-8", "replace").decode("utf-8")
-    if isinstance(value, list):
-        return [_sanitize_unicode(item) for item in value]
-    if isinstance(value, dict):
-        return {_sanitize_unicode(key): _sanitize_unicode(item) for key, item in value.items()}
-    return value
-
 # 开始解析
 DOCUMENT_PARSE_BEGIN = "document_parse_begin"
 # layout解析完毕
@@ -564,7 +553,6 @@ def parse_doc(file_name, contents: bytes, parse_type, strategy: dict):
         ) from error
     # 返回结果
     ret = parse_result if parse_type_res == "all_result" else {parse_type_res: parse_result}
-    ret = _sanitize_unicode(ret)
     # 返回task_id
     ret["task_id"] = task_id
     return ret
