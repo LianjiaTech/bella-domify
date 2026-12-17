@@ -123,7 +123,11 @@ def is_vision_model(model: str) -> bool:
         是否为视觉模型(bool)
     """
     if parser_context.vision_model_provider:
-        return model in parser_context.vision_model_provider.get_model_list()
+        try:
+            return model in parser_context.vision_model_provider.get_model_list()
+        except Exception as e:
+            logger.warning("获取视觉模型列表失败，跳过图片OCR: %s", e)
+            return False
 
     if parser_context.vision_model_list:
         return model in parser_context.vision_model_list

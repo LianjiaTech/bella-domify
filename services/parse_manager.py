@@ -36,6 +36,17 @@ import urllib.parse
 
 logger = logger_context.get_logger()
 
+
+def _sanitize_unicode(value):
+    """Replace invalid Unicode surrogate characters before JSON/HTTP encoding."""
+    if isinstance(value, str):
+        return value.encode("utf-8", "replace").decode("utf-8")
+    if isinstance(value, list):
+        return [_sanitize_unicode(item) for item in value]
+    if isinstance(value, dict):
+        return {_sanitize_unicode(key): _sanitize_unicode(item) for key, item in value.items()}
+    return value
+
 # 开始解析
 DOCUMENT_PARSE_BEGIN = "document_parse_begin"
 # layout解析完毕
@@ -452,7 +463,7 @@ def _parse_file(file_info, callbacks):
         standard_dom_tree_json = jsonable_encoder(standard_dom_tree.root)
         uploaded = file_api_upload_domtree(
             file_id=file_id,
-            io=io.StringIO(json.dumps(standard_dom_tree_json, ensure_ascii=False)),
+            io=io.StringIO(json.dumps(standard_dom_tree_json, ensure_ascii=True)),
             file_meta=file_meta,
         )
         if not isinstance(uploaded, dict) or not uploaded or "error" in uploaded:
@@ -541,10 +552,19 @@ def parse_doc(file_name, contents: bytes, parse_type, strategy: dict):
             detail="parse_type传参异常，枚举值范围[domtree, layout, markdown, all]"
         )
 
-    # 根据parse_type_res选择解析函数并执行
-    parse_result = parse_functions[parse_type_res](file_name, parse_contents)
+    try:
+        parse_result = parse_functions[parse_type_res](file_name, parse_contents)
+    except HTTPException:
+        raise
+    except Exception as error:
+        logger.exception("文档解析失败 file_name=%s parse_type=%s", file_name, parse_type)
+        raise HTTPException(
+            status_code=422,
+            detail=f"文档解析失败：{error}",
+        ) from error
     # 返回结果
     ret = parse_result if parse_type_res == "all_result" else {parse_type_res: parse_result}
+    ret = _sanitize_unicode(ret)
     # 返回task_id
     ret["task_id"] = task_id
     return ret

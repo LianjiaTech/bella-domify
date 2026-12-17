@@ -17,12 +17,12 @@ from services.layout_parse_utils import get_s3_links_for_simple_block_batch
 
 
 def layout_parse(image):
-    try:
-        image_url, ocr_text = parser_context.image_provider.get_pic_url_and_ocr(image, parser_context.get_user())
-    except Exception as e:
-        logger.error(f"pic_parser Exception occurred: {e}")
-        ocr_text = ""
+    image_url, ocr_text = parser_context.image_provider.get_pic_url_and_ocr(
+        image, parser_context.get_user()
+    )
 
     result_text = ocr_text
-    result_json = get_s3_links_for_simple_block_batch([SimpleBlock(type=IMAGE, ocr_text=ocr_text)])
+    result_json = get_s3_links_for_simple_block_batch([
+        SimpleBlock(text=image_url, type=IMAGE, ocr_text=ocr_text)
+    ])
     return result_json, result_text
