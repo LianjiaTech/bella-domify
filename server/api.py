@@ -69,4 +69,13 @@ async def document_parse(file_id: str = Path(...), parse_type: str = Query(defau
     if not can_pass:
         logger.error(f"Authorization failed")
         return {"error": "Authorization failed", "message": "Invalid token"}
-    return parse_manager.api_get_result_service(file_id, parse_type)
+    try:
+        return parse_manager.api_get_result_service(file_id, parse_type)
+    except HTTPException:
+        raise
+    except Exception as error:
+        logger.exception("文档解析失败 file_id=%s parse_type=%s", file_id, parse_type)
+        raise HTTPException(
+            status_code=422,
+            detail=f"文档解析失败：{error}",
+        ) from error
