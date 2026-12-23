@@ -67,8 +67,6 @@ percent_map = {
 }
 
 
-
-
 def validate_parameters(file_name, file):
     # 参数检验
     if not file_name:
@@ -115,12 +113,13 @@ def layout_parse(file_name: str = None, file: bytes = None, task_id=""):
 def domtree_parse(file_name: str = None, file: bytes = None, task_id=""):
     # 获取缓存
     if parser_context.parse_result_cache_provider:
-        cache_result_domtree = parser_context.parse_result_cache_provider.get_parse_result(task_id, ParseType.DOMTREE.value)
-        cache_result_markdown = parser_context.parse_result_cache_provider.get_parse_result(task_id, ParseType.MARKDOWN.value)
+        cache_result_domtree = parser_context.parse_result_cache_provider.get_parse_result(task_id,
+                                                                                           ParseType.DOMTREE.value)
+        cache_result_markdown = parser_context.parse_result_cache_provider.get_parse_result(task_id,
+                                                                                            ParseType.MARKDOWN.value)
         if cache_result_domtree and cache_result_markdown:
             logger.info(f'缓存获取成功 file_id：{task_id}')
             return True, cache_result_domtree, cache_result_markdown
-
 
     # json转换
     def convert_to_json(obj):
@@ -134,7 +133,6 @@ def domtree_parse(file_name: str = None, file: bytes = None, task_id=""):
     file_extension = general_util.get_file_type(file_name)
     logger.info(f'domtree_parse解析开始 文件名：{file_name}')
 
-
     # 根据后缀判断文件类型
     if file_extension == 'pdf':
         try:
@@ -143,13 +141,15 @@ def domtree_parse(file_name: str = None, file: bytes = None, task_id=""):
             logger.info(f'domtree_parse解析完毕 文件名：{file_name}')
 
             if task_id and parser_context.parse_result_cache_provider:
-                parser_context.parse_result_cache_provider.upload_parse_result(task_id, json_compatible_data, ParseType.DOMTREE.value)
-                parser_context.parse_result_cache_provider.upload_parse_result(task_id, markdown_res, ParseType.MARKDOWN.value)
+                parser_context.parse_result_cache_provider.upload_parse_result(task_id, json_compatible_data,
+                                                                               ParseType.DOMTREE.value)
+                parser_context.parse_result_cache_provider.upload_parse_result(task_id, markdown_res,
+                                                                               ParseType.MARKDOWN.value)
 
             return True, json_compatible_data, markdown_res
         except Exception as e:
             logger.error('domtree_parse解析失败。[文件类型]pdf [原因]未知 [Exception]:%s', e)
-            return False, {}, ""
+            raise
     elif file_extension == 'csv' or file_extension == 'txt' or file_extension == 'md' or file_extension == 'html':
         converter = TxtConverter(stream=file)
         txt_dom_tree = converter.dom_tree_parse()
@@ -167,8 +167,10 @@ def domtree_parse(file_name: str = None, file: bytes = None, task_id=""):
         _, json_compatible_data = convert_to_json(xlsx_dom_tree)
         xlsx_markdown = xlsx_dom_tree.to_markdown()
         if task_id and parser_context.parse_result_cache_provider:
-            parser_context.parse_result_cache_provider.upload_parse_result(task_id, json_compatible_data, ParseType.DOMTREE.value)
-            parser_context.parse_result_cache_provider.upload_parse_result(task_id, xlsx_markdown, ParseType.MARKDOWN.value)
+            parser_context.parse_result_cache_provider.upload_parse_result(task_id, json_compatible_data,
+                                                                           ParseType.DOMTREE.value)
+            parser_context.parse_result_cache_provider.upload_parse_result(task_id, xlsx_markdown,
+                                                                           ParseType.MARKDOWN.value)
         return True, json_compatible_data, xlsx_markdown
     elif file_extension == 'xls':
         converter = XlsExcelConverter(stream=file)
@@ -191,8 +193,13 @@ def worker(func, args, return_dict, key):
     from settings.logging import init_logger
     logger_context.register_logger(init_logger())
     # 在子进程中设置上下文变量的值
-    result = func(*args)
-    return_dict[key] = result
+    try:
+        return_dict[key] = {"ok": True, "result": func(*args)}
+    except Exception as error:
+        return_dict[key] = {
+            "ok": False,
+            "error": f"{type(error).__name__}: {error}",
+        }
 
 
 # layout解析
@@ -216,13 +223,14 @@ def layout_parse_and_callback(file_id, file_name: str, contents: bytes, callback
             return layout_result_text
 
         if parser_context.parse_result_cache_provider:
-            parser_context.parse_result_cache_provider.upload_parse_result(file_id, layout_result_json, ParseType.LAYOUT.value)
+            parser_context.parse_result_cache_provider.upload_parse_result(file_id, layout_result_json,
+                                                                           ParseType.LAYOUT.value)
 
         # 解析完毕回调
         callback_parse_progress(file_id, DOCUMENT_PARSE_LAYOUT_FINISH, callbacks)
     except Exception as e:
         logger.info(f"Exception layout_parse_and_callback: {e}")
-        return ""
+        raise
     return layout_result_text, layout_result_json
 
 
@@ -253,14 +261,16 @@ def domtree_parse_and_callback(file_id, file_name: str, contents: bytes, callbac
 
         # 解析结果
         if parser_context.parse_result_cache_provider:
-            parser_context.parse_result_cache_provider.upload_parse_result(file_id, parse_result, ParseType.DOMTREE.value)
-            parser_context.parse_result_cache_provider.upload_parse_result(file_id, markdown_res, ParseType.MARKDOWN.value)
+            parser_context.parse_result_cache_provider.upload_parse_result(file_id, parse_result,
+                                                                           ParseType.DOMTREE.value)
+            parser_context.parse_result_cache_provider.upload_parse_result(file_id, markdown_res,
+                                                                           ParseType.MARKDOWN.value)
 
         # 解析完毕回调
         callback_parse_progress(file_id, DOCUMENT_PARSE_DOMTREE_FINISH, callbacks)
     except Exception as e:
         logger.info(f"Exception domtree_parse_and_callback: {e}")
-        return {}
+        raise
     return parse_result, markdown_res
 
 
@@ -334,12 +344,12 @@ def file_api_upload_domtree(io, file_id, file_meta: dict = None):
 def file_api_upload_pdf(pdf_stream: io.BytesIO, file_id: str, file_meta: dict = None) -> dict:
     """
     向 file_api 上传 PDF 文件
-    
+
     Args:
         pdf_stream: PDF 文件流
         file_id: 文件ID
         file_meta: 包含space_code、cuid、cu_name的文件元数据信息
-        
+
     Returns:
         响应数据
     """
@@ -356,7 +366,7 @@ def file_api_upload_pdf(pdf_stream: io.BytesIO, file_id: str, file_meta: dict = 
 
     # 重置流位置到开始
     pdf_stream.seek(0)
-    
+
     # 生成基于UUID的PDF文件名
     pdf_uuid = str(uuid.uuid4())
     pdf_filename = f"pdf_{pdf_uuid}.pdf"
@@ -385,8 +395,8 @@ def parse_result_layout_and_domtree(file_info, callbacks: list):
     file_id = file_info["id"]
     try:
         result = _parse_file(file_info, callbacks)
-    except Exception:
-        _report_failed_task(file_id, DOCUMENT_PARSE_FAIL, callbacks)
+    except Exception as error:
+        _report_failed_task(file_id, DOCUMENT_PARSE_FAIL, callbacks, str(error))
         raise
 
     succeeded = result and (result["layout_result"] or result["domtree_result"])
@@ -403,7 +413,7 @@ def _parse_file(file_info, callbacks):
     # 设置ak_code到context
     ak_code = file_meta.get("ak_code", "")
     parser_context.register_ak_code(ak_code)
-    
+
     # 设置ak_sha到context
     ak_sha = file_meta.get("ak_sha", "")
     parser_context.register_ak_sha(ak_sha)
@@ -424,7 +434,7 @@ def _parse_file(file_info, callbacks):
         convert_result = convert_docx_to_pdf_task(file_info, callbacks)
         if not convert_result:
             return None
-        
+
         # 转换成功，更新文件名并使用返回的PDF流
         file_name = convert_result["pdf_file_name"]
         pdf_stream = convert_result["pdf_stream"]
@@ -444,7 +454,8 @@ def _parse_file(file_info, callbacks):
     if parser_context.parse_result_cache_provider:
         parser_context.parse_result_cache_provider.upload_parse_result(file_id, layout_result, ParseType.LAYOUT.value)
         parser_context.parse_result_cache_provider.upload_parse_result(file_id, domtree_result, ParseType.DOMTREE.value)
-        parser_context.parse_result_cache_provider.upload_parse_result(file_id, markdown_result, ParseType.MARKDOWN.value)
+        parser_context.parse_result_cache_provider.upload_parse_result(file_id, markdown_result,
+                                                                       ParseType.MARKDOWN.value)
 
     # 解析结果先上传，再发送最终状态。
     if domtree_result:
@@ -489,7 +500,16 @@ def _parse_in_parallel(file_id, file_name, contents, callbacks, user_info):
                 process.join(timeout=max(0, deadline - time.monotonic()))
                 if process.is_alive():
                     raise TimeoutError(f'{key} 子进程超时 file_id={file_id}')
-            return dict(results)
+            parsed_results = dict(results)
+            for key, result in parsed_results.items():
+                if not result.get("ok"):
+                    raise RuntimeError(f"{key} 解析失败: {result['error']}")
+            for key, process in started:
+                if key not in parsed_results:
+                    raise RuntimeError(
+                        f"{key} 子进程未返回解析结果 exitcode={process.exitcode} file_id={file_id}"
+                    )
+            return {key: result["result"] for key, result in parsed_results.items()}
         finally:
             for _, process in started:
                 if process.is_alive():
@@ -562,21 +582,21 @@ class CallbackDeliveryError(RuntimeError):
     pass
 
 
-def callback_parse_progress(file_id, status_code, callbacks):
-    delivered = callback_file_api(file_id, status_code)
+def callback_parse_progress(file_id, status_code, callbacks, message=""):
+    delivered = callback_file_api(file_id, status_code, message)
     for callback in callbacks:
-        delivered = callback_other_api(file_id, status_code, callback) and delivered
+        delivered = callback_other_api(file_id, status_code, callback, message) and delivered
     return delivered
 
 
-def _require_terminal_progress(file_id, status_code, callbacks):
-    if not callback_parse_progress(file_id, status_code, callbacks):
+def _require_terminal_progress(file_id, status_code, callbacks, message=""):
+    if not callback_parse_progress(file_id, status_code, callbacks, message):
         raise CallbackDeliveryError(f'Failed to report {status_code} for {file_id}')
 
 
-def _report_failed_task(file_id, status_code, callbacks):
+def _report_failed_task(file_id, status_code, callbacks, message=""):
     try:
-        _require_terminal_progress(file_id, status_code, callbacks)
+        _require_terminal_progress(file_id, status_code, callbacks, message)
     except Exception as error:
         logger.error("失败状态上报未完成 file_id=%s status=%s error=%s",
                      file_id, status_code, type(error).__name__)
@@ -588,7 +608,7 @@ def callback_file_api(file_id, status_code, message: str = ""):
         postprocessor_name = "docx_to_pdf_converter"
     else:
         postprocessor_name = "document_parser"
-        
+
     url = f"{FILE_API_URL}/v1/files/{file_id}/progress/{postprocessor_name}"
     headers = {
         "Authorization": f"Bearer {OPENAI_API_KEY}",
@@ -663,6 +683,7 @@ def api_get_result_service(file_id, parse_type="all"):
         return {parse_type + "_result": cache_result}
     else:
         raise HTTPException(status_code=404, detail="解析结果存储未实现")
+
 
 def pdf_parse(contents: bytes = None):
     converter = PDFConverter(stream=contents)
