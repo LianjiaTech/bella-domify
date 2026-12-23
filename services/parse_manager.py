@@ -149,7 +149,7 @@ def domtree_parse(file_name: str = None, file: bytes = None, task_id=""):
             return True, json_compatible_data, markdown_res
         except Exception as e:
             logger.error('domtree_parse解析失败。[文件类型]pdf [原因]未知 [Exception]:%s', e)
-            return False, {}, ""
+            raise
     elif file_extension == 'csv' or file_extension == 'txt' or file_extension == 'md' or file_extension == 'html':
         converter = TxtConverter(stream=file)
         txt_dom_tree = converter.dom_tree_parse()
@@ -193,8 +193,13 @@ def worker(func, args, return_dict, key):
     from settings.logging import init_logger
     logger_context.register_logger(init_logger())
     # 在子进程中设置上下文变量的值
-    result = func(*args)
-    return_dict[key] = result
+    try:
+        return_dict[key] = {"ok": True, "result": func(*args)}
+    except Exception as error:
+        return_dict[key] = {
+            "ok": False,
+            "error": f"{type(error).__name__}: {error}",
+        }
 
 
 # layout解析
@@ -225,7 +230,7 @@ def layout_parse_and_callback(file_id, file_name: str, contents: bytes, callback
         callback_parse_progress(file_id, DOCUMENT_PARSE_LAYOUT_FINISH, callbacks)
     except Exception as e:
         logger.info(f"Exception layout_parse_and_callback: {e}")
-        return ""
+        raise
     return layout_result_text, layout_result_json
 
 
@@ -265,7 +270,7 @@ def domtree_parse_and_callback(file_id, file_name: str, contents: bytes, callbac
         callback_parse_progress(file_id, DOCUMENT_PARSE_DOMTREE_FINISH, callbacks)
     except Exception as e:
         logger.info(f"Exception domtree_parse_and_callback: {e}")
-        return {}
+        raise
     return parse_result, markdown_res
 
 
@@ -495,7 +500,16 @@ def _parse_in_parallel(file_id, file_name, contents, callbacks, user_info):
                 process.join(timeout=max(0, deadline - time.monotonic()))
                 if process.is_alive():
                     raise TimeoutError(f'{key} 子进程超时 file_id={file_id}')
-            return dict(results)
+            parsed_results = dict(results)
+            for key, result in parsed_results.items():
+                if not result.get("ok"):
+                    raise RuntimeError(f"{key} 解析失败: {result['error']}")
+            for key, process in started:
+                if key not in parsed_results:
+                    raise RuntimeError(
+                        f"{key} 子进程未返回解析结果 exitcode={process.exitcode} file_id={file_id}"
+                    )
+            return {key: result["result"] for key, result in parsed_results.items()}
         finally:
             for _, process in started:
                 if process.is_alive():
