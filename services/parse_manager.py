@@ -208,7 +208,6 @@ def layout_parse_and_callback(file_id, file_name: str, contents: bytes, callback
                               parser_context_param=None):
     try:
         parser_context.register_all(parser_context_param)
-        parser_context.reset_small_image_count()
         # 在子进程中重新设置用户信息
         user_info = user_info or {}
         if user_info.get('user'):
@@ -241,7 +240,6 @@ def domtree_parse_and_callback(file_id, file_name: str, contents: bytes, callbac
                                parser_context_param=None):
     try:
         parser_context.register_all(parser_context_param)
-        parser_context.reset_small_image_count()
         # 在子进程中重新设置用户信息
         user_info = user_info or {}
         if user_info.get('user'):
