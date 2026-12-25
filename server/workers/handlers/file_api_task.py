@@ -3,7 +3,7 @@ from services.parse_manager import DOCUMENT_PARSE_FAIL
 from doc_parser.context import logger_context, parser_context
 from doc_parser.layout_parser import pptx_parser, docx_parser, pdf_parser
 from server.common.exception import BusinessError
-from server.common.file_validation import check_file_size
+from server.common.file_validation import check_file_size, check_excel_safety
 from services import parse_manager
 from utils.openapi_util import fetch_ak_sha_by_code
 from services.constants import GROUP_ID_IMAGE_TASK, GROUP_ID_LONG_TASK, GROUP_ID_SHORT_TASK, GROUP_ID_DOC_TASK
@@ -92,6 +92,13 @@ def file_api_task_callback(payload: dict, consumer_info: dict) -> bool:
 
     # 根据文件类型，大小进行分类
     contents = parse_manager.file_api_retrieve_file(file_id)
+    if general_util.get_file_type(file_name) == "xlsx":
+        try:
+            check_excel_safety(contents)
+        except BusinessError as e:
+            logger.error(f"File {file_id} Excel row limit check failed: {e}")
+            parse_manager.callback_file_api(file_id, DOCUMENT_PARSE_FAIL, str(e))
+            return True
     # 检查文档准入标准
     group_id_analysis_info = None
     try:

@@ -4,6 +4,8 @@
 """
 from doc_parser.context import logger_context
 from server.common.exception import BusinessError
+from io import BytesIO
+import openpyxl
 
 logger = logger_context.get_logger()
 
@@ -32,3 +34,20 @@ def check_file_size(file_info: dict, max_size_mb: int = 100) -> float:
         raise BusinessError(f"文件大小超出限制({max_size_mb}MB)，处理中止")
     
     return file_size_m
+
+
+def check_excel_safety(contents: bytes, max_rows: int = 10_000) -> None:
+    """Reject XLSX files with worksheets exceeding the row limit."""
+    try:
+        workbook = openpyxl.load_workbook(BytesIO(contents), read_only=True, data_only=True)
+        for worksheet in workbook.worksheets:
+            row_count = worksheet.max_row or 0
+            if row_count > max_rows:
+                raise BusinessError(f"Excel工作表行数过大({row_count})，处理中止")
+    except BusinessError:
+        raise
+    except Exception as error:
+        raise BusinessError(f"Excel文件校验失败: {error}") from error
+    finally:
+        if 'workbook' in locals():
+            workbook.close()
