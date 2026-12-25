@@ -208,6 +208,7 @@ def layout_parse_and_callback(file_id, file_name: str, contents: bytes, callback
                               parser_context_param=None):
     try:
         parser_context.register_all(parser_context_param)
+        parser_context.reset_small_image_count()
         # 在子进程中重新设置用户信息
         user_info = user_info or {}
         if user_info.get('user'):
@@ -240,6 +241,7 @@ def domtree_parse_and_callback(file_id, file_name: str, contents: bytes, callbac
                                parser_context_param=None):
     try:
         parser_context.register_all(parser_context_param)
+        parser_context.reset_small_image_count()
         # 在子进程中重新设置用户信息
         user_info = user_info or {}
         if user_info.get('user'):
@@ -441,8 +443,8 @@ def _parse_file(file_info, callbacks):
         pdf_stream = convert_result["pdf_stream"]
 
     parse_contents = pdf_stream if pdf_stream else contents
-    if general_util.get_file_type(file_name) == "xlsx":
-        check_excel_safety(parse_contents)
+    if general_util.get_file_type(file_name) in {"xls", "xlsx"}:
+        check_excel_safety(parse_contents, file_name)
     user_info = {
         'user': parser_context.get_user(),
         'ak_code': parser_context.get_ak_code(),
