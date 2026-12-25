@@ -32,6 +32,7 @@ from settings.ini_config import config
 from utils import general_util
 from utils.docx2pdf_util import convert_docx_to_pdf
 from utils.service_client_util import get_service_client_headers
+from server.common.file_validation import check_excel_safety
 import urllib.parse
 
 logger = logger_context.get_logger()
@@ -440,6 +441,8 @@ def _parse_file(file_info, callbacks):
         pdf_stream = convert_result["pdf_stream"]
 
     parse_contents = pdf_stream if pdf_stream else contents
+    if general_util.get_file_type(file_name) == "xlsx":
+        check_excel_safety(parse_contents)
     user_info = {
         'user': parser_context.get_user(),
         'ak_code': parser_context.get_ak_code(),
