@@ -20,9 +20,11 @@ from fastapi import HTTPException
 from fastapi.encoders import jsonable_encoder
 
 from doc_parser.context import logger_context, parser_context
+from bella_openapi.bella_trace import TraceContext
 from doc_parser.dom_parser.parsers.excel.converter import XlsxExcelConverter, XlsExcelConverter
 from doc_parser.dom_parser.parsers.pdf.converter import PDFConverter
 from doc_parser.dom_parser.parsers.txt.converter import TxtConverter
+from doc_parser.dom_parser.parsers.fallback.converter import FallbackConverter
 from doc_parser.layout_parser import pdf_parser, xlsx_parser, csv_parser, pic_parser
 from doc_parser.layout_parser import pptx_parser, txt_parser, xls_parser, docx_parser
 from server.protocol.standard_domtree import StandardDomTree
@@ -184,6 +186,53 @@ def domtree_parse(file_name: str = None, file: bytes = None, task_id=""):
         raise ValueError("异常：不支持的文件类型")
 
 
+def fallback_domtree_parse(file_id: str, file_name: str, contents: bytes, file_url: str = None):
+    timeout = config.getint('PARSER', 'fallback_timeout', fallback=900)
+    model = config.get('PARSER', 'fallback_model', fallback='').strip()
+    api_url = config.get('PARSER', 'fallback_api_url', fallback='').strip()
+    converter = FallbackConverter(
+        stream=contents,
+        file_id=file_id,
+        file_name=file_name,
+        model=model,
+        timeout=timeout,
+        file_url=file_url,
+        api_url=api_url or None,
+        ak_code=parser_context.get_ak_code(),
+        ak_sha=parser_context.get_ak_sha(),
+        user=parser_context.get_user(),
+        trace_id=TraceContext.trace_id,
+    )
+    return converter.dom_tree_parse()
+
+
+def fallback_domtree_and_callback(file_info, contents: bytes, callbacks: list):
+    file_id = file_info["id"]
+    domtree_result, markdown_result = fallback_domtree_parse(
+        file_id,
+        file_info["filename"],
+        contents,
+        file_url=file_info.get("file_url") or file_info.get("url"),
+    )
+    standard_dom_tree = StandardDomTree.from_domtree_dict(domtree=domtree_result, file_info=file_info)
+    uploaded = file_api_upload_domtree(
+        file_id=file_id,
+        io=io.StringIO(json.dumps(jsonable_encoder(standard_dom_tree.root), ensure_ascii=False)),
+        file_meta=file_info.get("file_meta", {}),
+    )
+    if not isinstance(uploaded, dict) or "error" in uploaded:
+        raise RuntimeError(f"fallback DOM tree upload failed for {file_id}")
+    if parser_context.parse_result_cache_provider:
+        parser_context.parse_result_cache_provider.upload_parse_result(
+            file_id, domtree_result, ParseType.DOMTREE.value
+        )
+        parser_context.parse_result_cache_provider.upload_parse_result(
+            file_id, markdown_result, ParseType.MARKDOWN.value
+        )
+    callback_parse_progress(file_id, DOCUMENT_PARSE_FINISH, callbacks)
+    return domtree_result, markdown_result
+
+
 def worker(func, args, return_dict, key):
     # 在子进程中设置上下文变量的值
     result = func(*args)
@@ -277,6 +326,18 @@ def file_api_get_file_info(file_id):
     response = requests.get(url, headers=headers)
     response_data = json.loads(response.content)
     return response_data
+
+
+def file_api_get_file_url(file_id, expires=86400):
+    url = f"{FILE_API_URL}/v1/files/{file_id}/url"
+    headers = {"Authorization": f"Bearer {OPENAI_API_KEY}"}
+    response = requests.get(url, headers=headers, params={"expires": expires}, timeout=30)
+    response.raise_for_status()
+    response_data = response.json()
+    file_url = response_data.get("url") if isinstance(response_data, dict) else None
+    if not file_url:
+        raise RuntimeError(f"file API returned no public URL for {file_id}")
+    return file_url
 
 
 def file_api_upload_domtree(io, file_id, file_meta: dict = None):

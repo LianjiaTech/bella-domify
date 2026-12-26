@@ -5,12 +5,14 @@ import requests
 
 from doc_parser.context import parser_context, logger_context
 from utils.openapi_util import report_usage_log
+from utils.service_client_util import get_service_client_headers
 from bella_openapi.bella_trace import TraceContext
 
 logger = logger_context.get_logger()
 
 
-def llm_image2text(image_url, user, model=parser_context.ocr_model_name):
+def llm_image2text(image_url, user, model=parser_context.ocr_model_name,
+                   extra_headers=None):
     if not parser_context.ocr_enable:
         logger.info("OCR功能未开启")
         return ""
@@ -37,6 +39,8 @@ def llm_image2text(image_url, user, model=parser_context.ocr_model_name):
     """
 
     max_retry = 3
+    if extra_headers is None:
+        extra_headers = get_service_client_headers(parser_context.get_ak_code())
     response = None
     while max_retry > 0 and response is None:
         max_retry -= 1
@@ -61,6 +65,7 @@ def llm_image2text(image_url, user, model=parser_context.ocr_model_name):
                 top_p=0.01,
                 model=model,
                 user=user,
+                extra_headers=extra_headers,
                 timeout=30  # 超时时间为30秒
             )
             logger.info(f"图片信息提取请求LLM中，【请求结果：{response}】")

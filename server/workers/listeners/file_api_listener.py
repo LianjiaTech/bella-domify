@@ -10,8 +10,8 @@ file_api_long_task_config = {
     "group_id": GROUP_ID_LONG_TASK, # 大文件任务
     "topic": config.get('KAFKA', 'file_api_topic', fallback=None),
     "callback": file_api_task_callback,
-    "callback_timeout": 5 * 60,  # 执行超时时间5min，需要读取文件（秒）
-    'max.poll.interval.ms': 10 * 60 *1000,  # 10min,避免_MAX_POLL_EXCEEDED
+    "callback_timeout": 20 * 60,  # fallback最多15分钟，预留回调和网络开销
+    'max.poll.interval.ms': 25 * 60 * 1000,  # 25min,避免_MAX_POLL_EXCEEDED
 }
 class FileApiLongTaskListener(BaseListener):
     def __init__(self, instance_num):
@@ -30,7 +30,7 @@ file_api_short_task_config = {
     "topic": config.get('KAFKA', 'file_api_topic', fallback=None),
     "callback": file_api_task_callback,
     "callback_timeout": 5 * 60,  # 执行超时时间5min，需要读取文件（秒）
-    'max.poll.interval.ms': 10 * 60 *1000,  # 10min,避免_MAX_POLL_EXCEEDED
+    'max.poll.interval.ms': 10 * 60 * 1000,  # 10min,避免_MAX_POLL_EXCEEDED
 }
 class FileApiShortTaskListener(BaseListener):
     def __init__(self, instance_num):
@@ -49,7 +49,7 @@ file_api_image_task_config = {
     "topic": config.get('KAFKA', 'file_api_topic', fallback=None),
     "callback": file_api_task_callback,
     "callback_timeout": 5 * 60,  # 执行超时时间5min，需要读取文件（秒）
-    'max.poll.interval.ms': 10 * 60 *1000,  # 10min,避免_MAX_POLL_EXCEEDED
+    'max.poll.interval.ms': 10 * 60 * 1000,  # 10min,避免_MAX_POLL_EXCEEDED
 }
 class FileApiImageTaskListener(BaseListener):
     def __init__(self, instance_num):
@@ -68,7 +68,7 @@ file_api_docx2pdf_task_config = {
     "topic": config.get('KAFKA', 'file_api_topic', fallback=None),
     "callback": docx2pdf_task_callback,  # 使用专门的 docx2pdf callback
     "callback_timeout": 5 * 60,  # 执行超时时间5min，需要读取文件（秒）
-    'max.poll.interval.ms': 10 * 60 *1000,  # 10min,避免_MAX_POLL_EXCEEDED
+    'max.poll.interval.ms': 10 * 60 * 1000,  # 10min,避免_MAX_POLL_EXCEEDED
 }
 class FileApiDocx2PdfTaskListener(BaseListener):
     def __init__(self, instance_num):
