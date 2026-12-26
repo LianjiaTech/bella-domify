@@ -19,6 +19,8 @@ TABLE = "table"
 
 OPENAI_API_KEY = os.getenv("OPENAI_API_KEY")
 OPENAPI_HOST = os.getenv("OPENAPI_HOST")
+STABLE_PARSE_FILE_SIZE_MB = 20
+MAX_PARSE_FILE_SIZE_MB = 100
 
 
 class ParseType(Enum):

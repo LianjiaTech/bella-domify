@@ -8,13 +8,13 @@ from server.common.exception import BusinessError
 logger = logger_context.get_logger()
 
 
-def check_file_size(file_info: dict, max_size_mb: int = 20) -> float:
+def check_file_size(file_info: dict, max_size_mb: int = 100) -> float:
     """
     检查文件大小，返回文件大小(MB)
     
     Args:
         file_info: 文件信息字典，包含 id, bytes, filename 等字段
-        max_size_mb: 最大文件大小限制(MB)，默认20MB
+        max_size_mb: 最大文件大小限制(MB)，默认100MB
         
     Returns:
         float: 文件大小(MB)

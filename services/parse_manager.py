@@ -410,7 +410,7 @@ def parse_result_layout_and_domtree(file_info, callbacks: list):
         file_name = convert_result["pdf_file_name"]
         pdf_stream = convert_result["pdf_stream"]
 
-    # 多进程并行解析
+    # 按配置选择单一解析模式，避免同时运行 layout 和 DOMTree
     manager = Manager()
     return_dict = manager.dict()
 
@@ -423,53 +423,54 @@ def parse_result_layout_and_domtree(file_info, callbacks: list):
         'ak_sha': parser_context.get_ak_sha()
     }
 
-    p1 = multiprocessing.Process(target=worker, args=(
-        layout_parse_and_callback, (file_id, file_name, parse_contents, callbacks, user_info, parser_context),
-        return_dict, 'layout_parse'))
-    p2 = multiprocessing.Process(target=worker, args=(
-        domtree_parse_and_callback, (file_id, file_name, parse_contents, callbacks, user_info, parser_context),
-        return_dict, 'domtree_parse'))
-    p1.start()
-    p2.start()
+    parse_mode = config.get('PARSER', 'parse_mode', fallback='domtree').strip().lower()
+    parse_functions = {
+        'layout': ('layout_parse', layout_parse_and_callback),
+        'domtree': ('domtree_parse', domtree_parse_and_callback),
+    }
+    if parse_mode not in parse_functions:
+        logger.warning("未知解析模式 %s，回退到 domtree", parse_mode)
+        parse_mode = 'domtree'
+
+    parse_key, parse_func = parse_functions[parse_mode]
+    process = multiprocessing.Process(target=worker, args=(
+        parse_func, (file_id, file_name, parse_contents, callbacks, user_info, parser_context),
+        return_dict, parse_key))
+    process.start()
 
     # 设置超时时间（例如 60 秒）
     timeout = 60 * 15  # 15min
 
     # 等待子进程完成，超时后终止子进程
-    p1.join(timeout)
-    if p1.is_alive():
-        p1.terminate()
-        p1.join()
-        logger.error(f"layout_parse 子进程超时并已终止 file_id:{file_id}")
-        callback_parse_progress(file_id, DOCUMENT_PARSE_FAIL, callbacks)
-        return
-
-    p2.join(timeout)
-    if p2.is_alive():
-        p2.terminate()
-        p2.join()
-        logger.error(f"domtree_parse 子进程超时并已终止 file_id:{file_id}")
+    process.join(timeout)
+    if process.is_alive():
+        process.terminate()
+        process.join()
+        logger.error(f"{parse_key} 子进程超时并已终止 file_id:{file_id}")
         callback_parse_progress(file_id, DOCUMENT_PARSE_FAIL, callbacks)
         return
 
     parse_result_raw = dict(return_dict)
 
-    layout_result = parse_result_raw["layout_parse"][1] if parse_result_raw["layout_parse"] else None
-    domtree_result = parse_result_raw["domtree_parse"][0] if parse_result_raw["domtree_parse"] else None
-    markdown_result = parse_result_raw["domtree_parse"][1] if parse_result_raw["domtree_parse"] else None
+    raw_result = parse_result_raw.get(parse_key, (None, None))
+    if parse_mode == 'layout':
+        layout_result, domtree_result, markdown_result = raw_result[1], None, None
+    else:
+        layout_result, domtree_result, markdown_result = None, raw_result[0], raw_result[1]
 
     # 解析结果缓存
     if parser_context.parse_result_cache_provider:
-        parser_context.parse_result_cache_provider.upload_parse_result(file_id, layout_result, ParseType.LAYOUT.value)
-        parser_context.parse_result_cache_provider.upload_parse_result(file_id, domtree_result, ParseType.DOMTREE.value)
-        parser_context.parse_result_cache_provider.upload_parse_result(file_id, markdown_result, ParseType.MARKDOWN.value)
+        for result, parse_type in (
+            (layout_result, ParseType.LAYOUT.value),
+            (domtree_result, ParseType.DOMTREE.value),
+            (markdown_result, ParseType.MARKDOWN.value),
+        ):
+            if result is not None:
+                parser_context.parse_result_cache_provider.upload_parse_result(file_id, result, parse_type)
 
     # 解析完毕回调
-    if not layout_result and not domtree_result:
-        # 两个解析都没结果，返回失败
-        status_code = DOCUMENT_PARSE_FAIL
-    else:
-        status_code = DOCUMENT_PARSE_FINISH
+    selected_result = layout_result if parse_mode == 'layout' else domtree_result
+    status_code = DOCUMENT_PARSE_FINISH if selected_result else DOCUMENT_PARSE_FAIL
 
     # 如果有domtree结果，需要上传到file_api
     if domtree_result:

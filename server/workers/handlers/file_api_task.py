@@ -6,7 +6,14 @@ from server.common.exception import BusinessError
 from server.common.file_validation import check_file_size
 from services import parse_manager
 from utils.openapi_util import fetch_ak_sha_by_code
-from services.constants import GROUP_ID_IMAGE_TASK, GROUP_ID_LONG_TASK, GROUP_ID_SHORT_TASK, GROUP_ID_DOC_TASK
+from services.constants import (
+    GROUP_ID_IMAGE_TASK,
+    GROUP_ID_LONG_TASK,
+    GROUP_ID_SHORT_TASK,
+    GROUP_ID_DOC_TASK,
+    MAX_PARSE_FILE_SIZE_MB,
+    STABLE_PARSE_FILE_SIZE_MB,
+)
 from utils import general_util
 from settings.ini_config import config
 
@@ -74,6 +81,7 @@ def file_api_task_callback(payload: dict, consumer_info: dict) -> bool:
 
     if not check_supported_file_type(file_name):
         logger.info(f"not supported file type: {file_name}")
+        parse_manager.callback_file_api(file_id, DOCUMENT_PARSE_FAIL, "文件类型不支持")
         return True
 
     file_info = parse_manager.file_api_get_file_info(file_id)
@@ -84,7 +92,7 @@ def file_api_task_callback(payload: dict, consumer_info: dict) -> bool:
     parser_context.register_user(str(data.get("cuid", "")))
     # 检查文件大小
     try:
-        file_size_m = check_file_size(file_info)
+        file_size_m = check_file_size(file_info, max_size_mb=MAX_PARSE_FILE_SIZE_MB)
     except BusinessError as e:
         logger.error(f"File {file_id} size check failed: {e}")
         parse_manager.callback_file_api(file_id, DOCUMENT_PARSE_FAIL, str(e))
@@ -99,6 +107,16 @@ def file_api_task_callback(payload: dict, consumer_info: dict) -> bool:
     except BusinessError as e:
         logger.error(f"File {data.get('id')} BusinessError: {e}")
         parse_manager.callback_file_api(file_id, DOCUMENT_PARSE_FAIL, str(e))
+        return True
+
+    if file_size_m > STABLE_PARSE_FILE_SIZE_MB:
+        try:
+            from doc_parser.dom_parser.parsers.fallback_parser import parse_fallback
+
+            parse_fallback(file_info, contents, callbacks)
+        except Exception as e:
+            logger.error(f"降级解析失败 file_id:{file_id}: {e}")
+            parse_manager.callback_file_api(file_id, DOCUMENT_PARSE_FAIL, str(e))
         return True
 
     # 计算groupId
