@@ -6,14 +6,17 @@ from concurrent.futures import Future
 from confluent_kafka import Consumer, KafkaError, KafkaException, Producer, TopicPartition
 
 from doc_parser.context import logger_context
+from utils.kafka_retry import KafkaRetryCounter
 from utils.inspect_util import has_parameter
 
 logger = logger_context.get_logger()
 
-# 默认最多处理三次，包含首次处理
+# 默认最大处理次数，包含首次处理
 DEFAULT_ERR_RETRY_MAX = 3
 # 默认重试间隔，0没有间隔
 DEFAULT_RETRY_INTERVAL = 0
+DEFAULT_RETRY_KEY_PREFIX = "document_parser:kafka_retry"
+DEFAULT_RETRY_KEY_TTL_SECONDS = 7 * 24 * 60 * 60
 
 
 class KafkaProducer:
@@ -60,6 +63,7 @@ class KafkaConsumer:
                  producer=None,
                  err_retry_max=DEFAULT_ERR_RETRY_MAX,
                  retry_interval=DEFAULT_RETRY_INTERVAL,
+                 retry_counter=None,
                  **kwargs):
         base_conf = {
             'bootstrap.servers': bootstrap_servers,
@@ -78,6 +82,7 @@ class KafkaConsumer:
         self.__closed = False
         self.lock = threading.Lock()
         self.producer = producer
+        self.retry_counter = retry_counter
         self._failed_offsets = {}
         self.consumer.subscribe([self.topic], on_revoke=self._clear_failed_offsets)
 
@@ -104,10 +109,9 @@ class KafkaConsumer:
                     offset = msg.offset()
                     failure = self._failed_offsets.get(partition)
                     if failure is not None:
-                        failed_offset, err_cnt = failure
                         # 防止同分区的后续消息越过失败位点。
-                        if offset != failed_offset:
-                            self.consumer.seek(TopicPartition(*partition, failed_offset))
+                        if offset != failure:
+                            self.consumer.seek(TopicPartition(*partition, failure))
                             continue
 
                     message_value = msg.value().decode("utf-8")
@@ -125,11 +129,21 @@ class KafkaConsumer:
                             self.topic, msg.partition(), payload.get('data', {}).get('space_code', ''), self.group_id)
                         continue
                     
-                    if failure is None:
-                        err_cnt = payload.get('reconsume_times', 0)
+                    attempts = self.retry_counter.increment(
+                        self.group_id, self.topic, msg.partition(), offset
+                    )
+                    if attempts > self.err_retry_max:
+                        self.consumer.commit(msg)
+                        self.retry_counter.clear(self.group_id, self.topic, msg.partition(), offset)
+                        self._failed_offsets.pop(partition, None)
+                        logger.error("Kafka 消费失败，达到处理上限，提交位点并跳过消息 "
+                                     "topic=%s partition=%s offset=%s group=%s attempts=%s max_attempts=%s",
+                                     *partition, offset, self.group_id, attempts, self.err_retry_max)
+                        continue
+
                     kwargs = {}
                     if has_parameter(self.callback, "reconsume_times"):
-                        kwargs["reconsume_times"] = err_cnt
+                        kwargs["reconsume_times"] = attempts - 1
                     if has_parameter(self.callback, "consumer_info"):
                         kwargs["consumer_info"] = {'topic': self.topic, 'group_id': self.group_id}
 
@@ -142,26 +156,18 @@ class KafkaConsumer:
 
                     if succeeded:
                         self.consumer.commit(msg)
+                        self.retry_counter.clear(self.group_id, self.topic, msg.partition(), offset)
                         self._failed_offsets.pop(partition, None)
                         logger.info("consumer topic: [%s] partition:[%s] message: %s 消费成功 consumer_group=%s",
                                     self.topic, msg.partition(), message_value, self.group_id)
                         continue
 
-                    err_cnt += 1
-                    if err_cnt >= self.err_retry_max:
-                        self.consumer.commit(msg)
-                        self._failed_offsets.pop(partition, None)
-                        logger.error("Kafka 消费失败，达到处理上限，提交位点并跳过消息 "
-                                     "topic=%s partition=%s offset=%s group=%s attempts=%s",
-                                     *partition, offset, self.group_id, err_cnt)
-                        continue
-
                     if self.retry_interval > 0:
                         time.sleep(self.retry_interval)
                     self.consumer.seek(TopicPartition(*partition, offset))
-                    self._failed_offsets[partition] = (offset, err_cnt)
+                    self._failed_offsets[partition] = offset
                     logger.warning("Kafka 消费失败，将从原位点重试 topic=%s partition=%s offset=%s group=%s attempts=%s",
-                                   *partition, offset, self.group_id, err_cnt)
+                                   *partition, offset, self.group_id, attempts)
 
         except KeyboardInterrupt:
             logger.error("用户中断")
