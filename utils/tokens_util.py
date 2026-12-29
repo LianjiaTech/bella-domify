@@ -13,9 +13,11 @@ def init_tiktoken():
     path = os.listdir(TIKTOKEN_CACHE_DIR)
     tiktoken_vocabs = [p for p in path if os.path.isfile(f"{TIKTOKEN_CACHE_DIR}/{p}") and p.endswith(".tiktoken")]
     for vocab in tiktoken_vocabs:
+        cache_file = os.path.join(TIKTOKEN_CACHE_DIR, hashlib.sha1(f"{HTTP_URL}{vocab}".encode()).hexdigest())
+        if os.path.exists(cache_file):
+            continue
         with open(os.path.join(TIKTOKEN_CACHE_DIR, vocab), "rb") as rf:
-            with open(os.path.join(TIKTOKEN_CACHE_DIR, hashlib.sha1(f"{HTTP_URL}{vocab}".encode()).hexdigest()),
-                      "wb") as wf:
+            with open(cache_file, "wb") as wf:
                 wf.write(rf.read())
     print(f'init tiktokens:{path}')
 

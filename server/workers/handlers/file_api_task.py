@@ -6,7 +6,13 @@ from server.common.exception import BusinessError
 from server.common.file_validation import check_file_size, check_excel_safety
 from services import parse_manager
 from utils.openapi_util import fetch_ak_sha_by_code
-from services.constants import GROUP_ID_IMAGE_TASK, GROUP_ID_LONG_TASK, GROUP_ID_SHORT_TASK, GROUP_ID_DOC_TASK
+from services.constants import (
+    GROUP_ID_IMAGE_TASK,
+    GROUP_ID_LONG_TASK,
+    GROUP_ID_SHORT_TASK,
+    GROUP_ID_DOC_TASK,
+    MAX_PARSE_FILE_SIZE_MB,
+)
 from utils import general_util
 from settings.ini_config import config
 
@@ -74,6 +80,7 @@ def file_api_task_callback(payload: dict, consumer_info: dict) -> bool:
 
     if not check_supported_file_type(file_name):
         logger.info(f"not supported file type: {file_name}")
+        parse_manager.callback_file_api(file_id, DOCUMENT_PARSE_FAIL, "文件类型不支持")
         return True
 
     file_info = parse_manager.file_api_get_file_info(file_id)
@@ -84,7 +91,7 @@ def file_api_task_callback(payload: dict, consumer_info: dict) -> bool:
     parser_context.register_user(str(data.get("cuid", "")))
     # 检查文件大小
     try:
-        file_size_m = check_file_size(file_info)
+        file_size_m = check_file_size(file_info, max_size_mb=MAX_PARSE_FILE_SIZE_MB)
     except BusinessError as e:
         logger.error(f"File {file_id} size check failed: {e}")
         parse_manager.callback_file_api(file_id, DOCUMENT_PARSE_FAIL, str(e))
@@ -119,18 +126,14 @@ def file_api_task_callback(payload: dict, consumer_info: dict) -> bool:
     
     if base_group_id == file_group_id:
         logger.info(f"parser开始解析. file_id:{file_id} file_group_id:{file_group_id}")
-        
-        # 获取ak_sha
         ak_sha = fetch_ak_sha_by_code(ak_code)
-
-        file_meta = {
+        file_info["file_meta"] = {
             "space_code": data.get("space_code", ""),
             "cuid": data.get("cuid", ""),
             "cu_name": data.get("cu_name", ""),
             "ak_code": ak_code,
-            "ak_sha": ak_sha
+            "ak_sha": ak_sha,
         }
-        file_info["file_meta"] = file_meta
         parse_manager.parse_result_layout_and_domtree(file_info, callbacks)
     return True
 

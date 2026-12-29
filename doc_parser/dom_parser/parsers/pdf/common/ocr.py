@@ -5,6 +5,7 @@ import openai
 
 from doc_parser.context import parser_context, logger_context
 from utils.openapi_util import report_usage_log
+from utils.service_client_util import get_service_client_headers
 from bella_openapi.bella_trace import TraceContext
 
 logger = logger_context.get_logger()
@@ -43,6 +44,8 @@ def llm_image2text(
     """
 
     max_retry = 3
+    if extra_headers is None:
+        extra_headers = get_service_client_headers(parser_context.get_ak_code())
     response = None
     while max_retry > 0 and response is None:
         max_retry -= 1
