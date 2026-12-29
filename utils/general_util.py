@@ -5,13 +5,13 @@
 #
 #    @Create Author : luxu
 #    @Create Time   : 2024/7/16
-#    @Description   : 
+#    @Description   :
 #
 # ===============================================================
 import hashlib
 import json
 from typing import Union
-import chardet
+from charset_normalizer import from_bytes
 
 def get_file_type(file_path: str) -> str:
     """
@@ -29,9 +29,8 @@ def detect_encoding(byte_str: Union[bytes, bytearray]) -> str:
     """
     得到文件编码
     """
-    result = chardet.detect(byte_str)
-    encoding = result['encoding']
-    return encoding
+    result = from_bytes(byte_str).best()
+    return result.encoding if result is not None else "utf-8"
 
 def unified_md5(filename: str, contents: bytes, parst_type: str, strategy: dict) -> str:
     """

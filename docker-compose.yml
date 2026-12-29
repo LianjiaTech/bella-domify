@@ -77,6 +77,15 @@ services:
     networks:
       - document-parser-network
 
+  # Redis 用于持久化 Kafka 消息处理次数
+  redis:
+    image: redis:7-alpine
+    container_name: redis-bella-domify
+    ports:
+      - "6379:6379"
+    networks:
+      - document-parser-network
+
   # Document Parser 主应用
   document-parser:
     image: bellatop/document_parse:latest
@@ -88,6 +97,8 @@ services:
         condition: service_started
       kafka-init:
         condition: service_completed_successfully
+      redis:
+        condition: service_started
     environment:
       - OPENAI_API_KEY=75d63cd2-dab3-4ca9-9c27-78c6b41cf225
       - OPENAI_BASE_URL=https://api.bella.top/v1/

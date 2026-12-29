@@ -3,7 +3,6 @@ import json
 from typing import Optional
 from xmlrpc.client import boolean
 
-from bella_openapi.authorize import validate_token_by_whoami
 from bella_openapi.bella_trace import TraceContext
 from bella_openapi.exception import AuthorizationException
 from fastapi import APIRouter, Header, HTTPException
@@ -12,6 +11,7 @@ from fastapi import Form, Path, Query
 
 from doc_parser.context import logger_context, parser_context
 from services import parse_manager
+from utils.openapi_util import validate_token_by_whoami
 
 logger = logger_context.get_logger()
 
@@ -69,4 +69,13 @@ async def document_parse(file_id: str = Path(...), parse_type: str = Query(defau
     if not can_pass:
         logger.error(f"Authorization failed")
         return {"error": "Authorization failed", "message": "Invalid token"}
-    return parse_manager.api_get_result_service(file_id, parse_type)
+    try:
+        return parse_manager.api_get_result_service(file_id, parse_type)
+    except HTTPException:
+        raise
+    except Exception as error:
+        logger.exception("文档解析失败 file_id=%s parse_type=%s", file_id, parse_type)
+        raise HTTPException(
+            status_code=422,
+            detail=f"文档解析失败：{error}",
+        ) from error

@@ -31,9 +31,11 @@ def layout_parse(file):
     # 遍历幻灯片中的所有形状
     for slide in pr.slides:
         for shape in slide.shapes:
+            shape_type = None
             try:
+                shape_type = shape.shape_type
                 # placeholder需要识别
-                if shape.shape_type == MSO_SHAPE_TYPE.PLACEHOLDER:  # 14
+                if shape_type == MSO_SHAPE_TYPE.PLACEHOLDER:  # 14
                     placeholder_type = shape.placeholder_format.type
                     if placeholder_type == PP_PLACEHOLDER_TYPE.PICTURE:  # 18
                         simple_block_list.append(SimpleBlock(type=IMAGE, image_bytes=shape.image.blob))
@@ -41,18 +43,18 @@ def layout_parse(file):
                         # 文字占位符
                         simple_block_list.append(SimpleBlock(type=TEXT, text=""))
                 # 图片
-                elif shape.shape_type == MSO_SHAPE_TYPE.PICTURE:  # 13
+                elif shape_type == MSO_SHAPE_TYPE.PICTURE:  # 13
                     try:
                         simple_block_list.append(SimpleBlock(type=IMAGE, image_bytes=shape.image.blob))
                     except Exception as e:
                         simple_block_list.append(SimpleBlock(type=IMAGE, image_bytes=None))
                 # 文字
                 # todo ppt中组合可能无法解析
-                elif shape.shape_type == MSO_SHAPE_TYPE.TEXT_BOX:  # 17
+                elif shape_type == MSO_SHAPE_TYPE.TEXT_BOX:  # 17
                     if shape.text:
                         simple_block_list.append(SimpleBlock(type=TEXT, text=shape.text))
                 # 表格
-                elif shape.shape_type == MSO_SHAPE_TYPE.TABLE:  # 19
+                elif shape_type == MSO_SHAPE_TYPE.TABLE:  # 19
                     table = shape.table
                     table_text = ""
                     for row in table.rows:
@@ -62,7 +64,7 @@ def layout_parse(file):
                         simple_block_list.append(SimpleBlock(type=TABLE, text=table_text))
 
             except Exception as e:
-                logger.error(f"处理元素时出错，type: {shape.shape_type}，errmsg：{str(e)}")
+                logger.error("处理元素时出错，type: %s，errmsg：%s", shape_type, str(e))
                 continue
 
     # SimpleBlock的list批量获取S3链接，并返回目标结构

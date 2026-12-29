@@ -49,12 +49,17 @@ class ImageStorageProvider(ABC):
         try:
             file_key = self.upload(image)
             image_url = self.download(file_key)
-            if is_image_large_enough(image):
-                ocr_text = llm_image2text(image_url, user)
-            else:
-                ocr_text = ""
         except Exception as e:
-            logger.error(f"pic_parser Exception occurred: {e}")
-            ocr_text = ""
+            logger.error(f"图片上传或URL生成失败: {e}")
+            raise RuntimeError(f"图片上传或URL生成失败: {e}") from e
+
+        if not is_image_large_enough(image):
+            return image_url, ""
+
+        try:
+            ocr_text = llm_image2text(image_url, user)
+        except Exception as e:
+            logger.error(f"图片OCR失败: {e}")
+            raise RuntimeError(f"图片OCR失败: {e}") from e
 
         return image_url, ocr_text

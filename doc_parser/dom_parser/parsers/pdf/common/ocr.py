@@ -1,7 +1,7 @@
 import time
+from typing import Dict, Optional
 
 import openai
-import requests
 
 from doc_parser.context import parser_context, logger_context
 from utils.openapi_util import report_usage_log
@@ -9,10 +9,15 @@ from utils.service_client_util import get_service_client_headers
 from bella_openapi.bella_trace import TraceContext
 
 logger = logger_context.get_logger()
+MODEL_TIMEOUT_SECONDS = 5 * 60
 
 
-def llm_image2text(image_url, user, model=parser_context.ocr_model_name,
-                   extra_headers=None):
+def llm_image2text(
+    image_url: str,
+    user: str,
+    model: str = parser_context.ocr_model_name,
+    extra_headers: Optional[Dict[str, str]] = None,
+) -> str:
     if not parser_context.ocr_enable:
         logger.info("OCR功能未开启")
         return ""
@@ -66,7 +71,7 @@ def llm_image2text(image_url, user, model=parser_context.ocr_model_name,
                 model=model,
                 user=user,
                 extra_headers=extra_headers,
-                timeout=30  # 超时时间为30秒
+                timeout=MODEL_TIMEOUT_SECONDS,
             )
             logger.info(f"图片信息提取请求LLM中，【请求结果：{response}】")
             
@@ -90,7 +95,7 @@ def llm_image2text(image_url, user, model=parser_context.ocr_model_name,
 
         except openai.RateLimitError:
             time.sleep(10)
-        except requests.exceptions.Timeout:
+        except openai.APITimeoutError:
             logger.error("请求超时")
             break
         except Exception as e:
@@ -121,7 +126,11 @@ def is_vision_model(model: str) -> bool:
         是否为视觉模型(bool)
     """
     if parser_context.vision_model_provider:
-        return model in parser_context.vision_model_provider.get_model_list()
+        try:
+            return model in parser_context.vision_model_provider.get_model_list()
+        except Exception as e:
+            logger.warning("获取视觉模型列表失败，跳过图片OCR: %s", e)
+            return False
 
     if parser_context.vision_model_list:
         return model in parser_context.vision_model_list
