@@ -1,4 +1,5 @@
 import json
+import os
 import threading
 import time
 from concurrent.futures import Future
@@ -17,6 +18,24 @@ DEFAULT_ERR_RETRY_MAX = 3
 DEFAULT_RETRY_INTERVAL = 0
 DEFAULT_RETRY_KEY_PREFIX = "document_parser:kafka_retry"
 DEFAULT_RETRY_KEY_TTL_SECONDS = 7 * 24 * 60 * 60
+
+
+def resolve_err_retry_max(configured_value=DEFAULT_ERR_RETRY_MAX):
+    configured_value = int(configured_value)
+    if configured_value < 1:
+        raise ValueError("KAFKA err_retry_max must be greater than 0")
+
+    environment_value = os.getenv("KAFKA_ERR_RETRY_MAX")
+    if environment_value is None or not environment_value.strip():
+        return configured_value
+
+    try:
+        resolved_value = int(environment_value)
+    except ValueError as exc:
+        raise ValueError("KAFKA_ERR_RETRY_MAX must be an integer") from exc
+    if resolved_value < 1:
+        raise ValueError("KAFKA_ERR_RETRY_MAX must be greater than 0")
+    return resolved_value
 
 
 class KafkaProducer:
@@ -77,7 +96,7 @@ class KafkaConsumer:
         self.topic = topic
         self.group_id = group_id
         self.callback = callback
-        self.err_retry_max = err_retry_max
+        self.err_retry_max = resolve_err_retry_max(err_retry_max)
         self.retry_interval = retry_interval
         self.__closed = False
         self.lock = threading.Lock()
