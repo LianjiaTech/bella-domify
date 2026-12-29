@@ -39,8 +39,6 @@ logger = logger_context.get_logger()
 
 # 开始解析
 DOCUMENT_PARSE_BEGIN = "document_parse_begin"
-# layout解析完毕
-DOCUMENT_PARSE_LAYOUT_FINISH = "document_parse_layout_finish"
 # domtree解析完毕
 DOCUMENT_PARSE_DOMTREE_FINISH = "document_parse_domtree_finish"
 # 全部解析完毕
@@ -55,10 +53,13 @@ DOCX_TO_PDF_FAIL = "docx_to_pdf_fail"
 
 FILE_API_URL = config.get('FILEAPI', 'URL')
 PARSE_TIMEOUT_SECONDS = 110
+PARSE_MODE = config.get('PARSER', 'mode', fallback='domtree').strip().lower()
+if PARSE_MODE not in {'layout', 'domtree'}:
+    raise ValueError("PARSER.mode must be 'layout' or 'domtree'")
+logger.info("解析模式已加载 mode=%s", PARSE_MODE)
 
 percent_map = {
     DOCUMENT_PARSE_BEGIN: 0,
-    DOCUMENT_PARSE_LAYOUT_FINISH: 50,
     DOCUMENT_PARSE_DOMTREE_FINISH: 50,
     DOCUMENT_PARSE_FINISH: 100,
     DOCUMENT_PARSE_FAIL: 100,
@@ -79,36 +80,27 @@ def validate_parameters(file_name, file):
 
 
 def layout_parse(file_name: str = None, file: bytes = None, task_id=""):
-    # 获取文件后缀
     file_extension = general_util.get_file_type(file_name)
-    logger.info(f'layout_parse解析开始 文件名：{file_name}')
-
-    # 根据后缀判断文件类型
-    if file_extension == 'pptx':
-        result_json, result_text = pptx_parser.layout_parse(file)
-    elif file_extension == 'pdf':
-        result_json, result_text = pdf_parser.layout_parse(file)
-    elif file_extension == 'docx':
-        result_json, result_text = docx_parser.layout_parse(file)
-    elif file_extension == 'csv':
-        result_json, result_text = csv_parser.layout_parse(file)
-    elif file_extension == 'xlsx':
-        result_json, result_text = xlsx_parser.layout_parse(file)
-    elif file_extension == 'xls':
-        result_json, result_text = xls_parser.layout_parse(file)
-    elif file_extension in ["txt", "md", "json", "jsonl", "py", "c", "cpp", "java", "js", "sh", "xml", "yaml", "html"]:
-        result_json, result_text = txt_parser.layout_parse(file)
-    elif file_extension in ["png", "jpeg", "jpg", "bmp"]:
-        result_json, result_text = pic_parser.layout_parse(file)
-    else:
+    parsers = {'pptx': pptx_parser, 'pdf': pdf_parser, 'docx': docx_parser,
+               'csv': csv_parser, 'xlsx': xlsx_parser, 'xls': xls_parser,
+               'txt': txt_parser, 'md': txt_parser, 'json': txt_parser,
+               'jsonl': txt_parser, 'py': txt_parser, 'c': txt_parser,
+               'cpp': txt_parser, 'java': txt_parser, 'js': txt_parser,
+               'sh': txt_parser, 'xml': txt_parser, 'yaml': txt_parser,
+               'html': txt_parser, 'png': pic_parser, 'jpeg': pic_parser,
+               'jpg': pic_parser, 'bmp': pic_parser}
+    parser = parsers.get(file_extension)
+    if parser is None:
         raise ValueError("异常：不支持的文件类型")
-    logger.info(f'layout_parse解析完毕 文件名：{file_name}')
-
-    # 缓存结果
+    result_json, result_text = parser.layout_parse(file)
+    if result_json is None:
+        result_json = {}
+    if result_text is None:
+        result_text = ""
     if task_id and parser_context.parse_result_cache_provider:
         parser_context.parse_result_cache_provider.upload_parse_result(task_id, result_json, ParseType.LAYOUT.value)
-
     return result_json, result_text
+
 
 
 def domtree_parse(file_name: str = None, file: bytes = None, task_id=""):
@@ -221,7 +213,7 @@ def layout_parse_and_callback(file_id, file_name: str, contents: bytes, callback
         # 解析失败，直接回调
         if not layout_result_json:
             logger.warning(f'layout解析失败 file_id {file_id}')
-            return layout_result_text
+            return layout_result_text, layout_result_json
 
         if parser_context.parse_result_cache_provider:
             parser_context.parse_result_cache_provider.upload_parse_result(file_id, layout_result_json,
@@ -290,6 +282,18 @@ def file_api_get_file_info(file_id):
     response = requests.get(url, headers=headers, timeout=HTTP_TIMEOUT_SECONDS)
     response_data = json.loads(response.content)
     return response_data
+
+
+def file_api_get_file_url(file_id, expires=86400):
+    url = f"{FILE_API_URL}/v1/files/{file_id}/url"
+    headers = {"Authorization": f"Bearer {OPENAI_API_KEY}"}
+    response = requests.get(url, headers=headers, params={"expires": expires}, timeout=30)
+    response.raise_for_status()
+    response_data = response.json()
+    file_url = response_data.get("url") if isinstance(response_data, dict) else None
+    if not file_url:
+        raise RuntimeError(f"file API returned no public URL for {file_id}")
+    return file_url
 
 
 def file_api_upload_domtree(io, file_id, file_meta: dict = None):
@@ -400,7 +404,7 @@ def parse_result_layout_and_domtree(file_info, callbacks: list):
         _report_failed_task(file_id, DOCUMENT_PARSE_FAIL, callbacks, str(error))
         raise
 
-    succeeded = result and (result["layout_result"] or result["domtree_result"])
+    succeeded = result and (result.get("domtree_result") or result.get("markdown_result"))
     status = DOCUMENT_PARSE_FINISH if succeeded else DOCUMENT_PARSE_FAIL
     _require_terminal_progress(file_id, status, callbacks)
     return result
@@ -449,7 +453,9 @@ def _parse_file(file_info, callbacks):
         'ak_sha': parser_context.get_ak_sha()
     }
     parse_result_raw = _parse_in_parallel(file_id, file_name, parse_contents, callbacks, user_info)
-    layout_result = parse_result_raw["layout_parse"][1] if parse_result_raw["layout_parse"] else None
+    layout_raw = parse_result_raw.get("layout_parse")
+    layout_result = layout_raw[1] if isinstance(layout_raw, (tuple, list)) and len(layout_raw) > 1 else None
+    logger.info("解析结果 file_id=%s mode=%s layout_present=%s", file_id, PARSE_MODE, layout_result is not None)
     domtree_result = parse_result_raw["domtree_parse"][0] if parse_result_raw["domtree_parse"] else None
     markdown_result = parse_result_raw["domtree_parse"][1] if parse_result_raw["domtree_parse"] else None
 
@@ -494,8 +500,10 @@ def _parse_in_parallel(file_id, file_name, contents, callbacks, user_info):
         args = (file_id, file_name, contents, callbacks, user_info, parser_context)
         started = []
         try:
-            for key, func in (('layout_parse', layout_parse_and_callback),
-                              ('domtree_parse', domtree_parse_and_callback)):
+            parse_tasks = [('layout_parse', layout_parse_and_callback),
+                           ('domtree_parse', domtree_parse_and_callback)] \
+                if PARSE_MODE == 'layout' else [('domtree_parse', domtree_parse_and_callback)]
+            for key, func in parse_tasks:
                 process = multiprocessing.Process(target=worker, args=(func, args, results, key))
                 process.start()
                 started.append((key, process))
@@ -550,7 +558,6 @@ def parse_doc(file_name, contents: bytes, parse_type, strategy: dict):
     # 定义解析函数映射
     parse_functions = {
         "layout_result": lambda file_name, contents: layout_parse(file_name, contents, task_id)[0],
-        # 只返回layout_result_json
         "domtree_result": lambda file_name, contents: domtree_parse(file_name, contents, task_id)[1],
         # 只返回domtree_parse_result
         "markdown_result": lambda file_name, contents: domtree_parse(file_name, contents, task_id)[2],
