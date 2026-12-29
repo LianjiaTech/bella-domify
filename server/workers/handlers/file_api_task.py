@@ -99,6 +99,7 @@ def file_api_task_callback(payload: dict, consumer_info: dict) -> bool:
 
     # 根据文件类型，大小进行分类
     contents = parse_manager.file_api_retrieve_file(file_id)
+    file_extension = general_util.get_file_type(file_name)
     # 检查文档准入标准
     group_id_analysis_info = None
     try:

@@ -2,6 +2,7 @@ from concurrent.futures import ThreadPoolExecutor, TimeoutError
 
 from doc_parser.context import logger_context
 from utils.kafka_tool import KafkaConsumer
+from utils.exception_recorder import exception_recorder
 
 logger = logger_context.get_logger()
 
@@ -91,11 +92,37 @@ class BaseListener(KafkaConsumer):
             return instance
     
     def run_callback(self, payload, **kwargs) -> bool:
+        import time
+        started_at = time.monotonic()
+        file_id = (payload or {}).get("data", {}).get("id", "")
         future = self.callback_executor.submit(self.callback, payload, **kwargs)
         try:
-            # 设置超时时间，单位为秒
-            return future.result(timeout=self.callback_timeout)
+            succeeded = future.result(timeout=120)
+            logger.info("Kafka回调完成 topic=%s group=%s file_id=%s elapsed_seconds=%.3f succeeded=%s",
+                        self.topic, self.group_id, file_id, time.monotonic() - started_at, succeeded)
+            return succeeded
         except TimeoutError:
             future.cancel()
-            logger.warn("callback执行超时 consumer topic: [%s] message: %s", self.topic, payload)
-            return False
+            exception_recorder.record("parse_timeout", payload=payload, topic=self.topic,
+                                      group_id=self.group_id, timeout_seconds=120)
+            self._report_file_api_failure(payload, "解析处理超过120秒，已跳过当前任务")
+            logger.error("Kafka回调超过120秒，跳过当前消息 topic=%s group=%s file_id=%s",
+                         self.topic, self.group_id, file_id)
+            return True
+        except Exception as error:
+            exception_recorder.record("parse_failed", payload=payload, error=error,
+                                      topic=self.topic, group_id=self.group_id)
+            self._report_file_api_failure(payload, f"解析处理失败: {error}")
+            logger.exception("Kafka回调异常 topic=%s group=%s file_id=%s", self.topic, self.group_id, file_id)
+            return True
+
+    @staticmethod
+    def _report_file_api_failure(payload, message):
+        file_id = (payload or {}).get("data", {}).get("id")
+        if not file_id:
+            return
+        try:
+            from services.parse_manager import DOCUMENT_PARSE_FAIL, callback_file_api
+            callback_file_api(file_id, DOCUMENT_PARSE_FAIL, message)
+        except Exception:
+            logger.exception("File API失败状态上报异常 file_id=%s", file_id)

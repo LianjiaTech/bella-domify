@@ -48,6 +48,7 @@ DOCX_TO_PDF_FINISH = "docx_to_pdf_finish"
 DOCX_TO_PDF_FAIL = "docx_to_pdf_fail"
 
 FILE_API_URL = config.get('FILEAPI', 'URL')
+PARSE_TIMEOUT_SECONDS = 110
 
 percent_map = {
     DOCUMENT_PARSE_BEGIN: 0,

@@ -113,6 +113,11 @@ class KafkaConsumer:
                         # 不处理，但要提交offset避免重复消费
                         self.consumer.commit(msg)
                         logger.info(
+                            "Kafka消息提交offset topic=%s partition=%s offset=%s file_id=%s group=%s",
+                            self.topic, msg.partition(), msg.offset(),
+                            payload.get('data', {}).get('id'), self.group_id,
+                        )
+                        logger.info(
                             "Message filtered, skipping: topic=[%s] partition=[%s] space_code=%s consumer_group=%s",
                             self.topic, msg.partition(), payload.get('data', {}).get('space_code', ''), self.group_id)
                         continue
