@@ -49,6 +49,7 @@ Bella-Knowledge地址：https://github.com/LianjiaTech/bella-knowledge
 - OPENAI_API_KEY：用于调用OpenAI API的密钥
 - OPENAI_BASE_URL：OpenAI API的基础URL
 - OPENAPI_CONSOLE_KEY：需要调用OpenAI console类接口获得元信息时候默认的全局key，目前主要用来获取视觉模型列表，用户可自行实现`VisionModelProvider`返回支持视觉的模型列表
+- KAFKA_ERR_RETRY_MAX：覆盖配置文件中的 Kafka 消息最大处理次数，包含首次处理，必须为大于 0 的整数
 
 ## 快速开始
 

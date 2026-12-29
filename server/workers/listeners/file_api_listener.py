@@ -4,7 +4,11 @@ from server.workers.listeners.base import BaseListener
 from services.constants import GROUP_ID_LONG_TASK, GROUP_ID_SHORT_TASK, GROUP_ID_IMAGE_TASK, GROUP_ID_DOC_TASK
 from settings.ini_config import config
 from utils.kafka_retry import KafkaRetryCounter
-from utils.kafka_tool import DEFAULT_RETRY_KEY_PREFIX, DEFAULT_RETRY_KEY_TTL_SECONDS
+from utils.kafka_tool import (
+    DEFAULT_ERR_RETRY_MAX,
+    DEFAULT_RETRY_KEY_PREFIX,
+    DEFAULT_RETRY_KEY_TTL_SECONDS,
+)
 
 MAX_POLL_INTERVAL_MS = 20 * 60 * 1000
 
@@ -22,6 +26,7 @@ file_api_long_task_config = {
     "topic": config.get('KAFKA', 'file_api_topic', fallback=None),
     "callback": file_api_task_callback,
     "retry_counter": _retry_counter(),
+    "err_retry_max": config.getint('KAFKA', 'err_retry_max', fallback=DEFAULT_ERR_RETRY_MAX),
     'max.poll.interval.ms': MAX_POLL_INTERVAL_MS,
 }
 class FileApiLongTaskListener(BaseListener):
@@ -41,6 +46,7 @@ file_api_short_task_config = {
     "topic": config.get('KAFKA', 'file_api_topic', fallback=None),
     "callback": file_api_task_callback,
     "retry_counter": _retry_counter(),
+    "err_retry_max": config.getint('KAFKA', 'err_retry_max', fallback=DEFAULT_ERR_RETRY_MAX),
     'max.poll.interval.ms': MAX_POLL_INTERVAL_MS,
 }
 class FileApiShortTaskListener(BaseListener):
@@ -60,6 +66,7 @@ file_api_image_task_config = {
     "topic": config.get('KAFKA', 'file_api_topic', fallback=None),
     "callback": file_api_task_callback,
     "retry_counter": _retry_counter(),
+    "err_retry_max": config.getint('KAFKA', 'err_retry_max', fallback=DEFAULT_ERR_RETRY_MAX),
     'max.poll.interval.ms': MAX_POLL_INTERVAL_MS,
 }
 class FileApiImageTaskListener(BaseListener):
@@ -79,6 +86,7 @@ file_api_docx2pdf_task_config = {
     "topic": config.get('KAFKA', 'file_api_topic', fallback=None),
     "callback": docx2pdf_task_callback,  # 使用专门的 docx2pdf callback
     "retry_counter": _retry_counter(),
+    "err_retry_max": config.getint('KAFKA', 'err_retry_max', fallback=DEFAULT_ERR_RETRY_MAX),
     'max.poll.interval.ms': MAX_POLL_INTERVAL_MS,
 }
 class FileApiDocx2PdfTaskListener(BaseListener):
