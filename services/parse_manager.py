@@ -54,7 +54,7 @@ DOCX_TO_PDF_FINISH = "docx_to_pdf_finish"
 DOCX_TO_PDF_FAIL = "docx_to_pdf_fail"
 
 FILE_API_URL = config.get('FILEAPI', 'URL')
-PARSE_TIMEOUT_SECONDS = 15 * 60
+PARSE_TIMEOUT_SECONDS = 110
 
 percent_map = {
     DOCUMENT_PARSE_BEGIN: 0,
@@ -488,6 +488,7 @@ def _parse_file(file_info, callbacks):
 
 def _parse_in_parallel(file_id, file_name, contents, callbacks, user_info):
     deadline = time.monotonic() + PARSE_TIMEOUT_SECONDS
+    logger.info("解析子进程启动 file_id=%s timeout_seconds=%s", file_id, PARSE_TIMEOUT_SECONDS)
     with Manager() as manager:
         results = manager.dict()
         args = (file_id, file_name, contents, callbacks, user_info, parser_context)
@@ -516,13 +517,17 @@ def _parse_in_parallel(file_id, file_name, contents, callbacks, user_info):
         finally:
             for _, process in started:
                 if process.is_alive():
+                    logger.error("解析子进程超时，准备terminate file_id=%s pid=%s", file_id, process.pid)
                     process.terminate()
             for _, process in started:
                 process.join(timeout=1)
                 if process.is_alive():
+                    logger.error("解析子进程terminate后仍存活，准备kill file_id=%s pid=%s", file_id, process.pid)
                     process.kill()
                     process.join(timeout=1)
                 if not process.is_alive():
+                    logger.error("解析子进程已回收 file_id=%s pid=%s exitcode=%s",
+                                 file_id, process.pid, process.exitcode)
                     process.close()
                 else:
                     logger.error("解析子进程未退出 file_id=%s pid=%s", file_id, process.pid)

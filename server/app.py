@@ -45,12 +45,23 @@ async def startup_event():
 @app.on_event("shutdown")
 async def shutdown_event():
     import os
+    import time
     
     # 只有启动了Kafka消费者的worker才需要停止
     worker_id = os.getenv('UVICORN_WORKER_ID', '0')
     if worker_id == '0':
         # 使用导入的logger，不需要重新获取
-        logger.info('Stopping Kafka consumer thread...')
+        shutdown_started_at = time.monotonic()
+        logger.info(
+            'Stopping Kafka consumer thread pid=%s timestamp=%s',
+            os.getpid(), time.time(),
+        )
         stop_workers()
-        logger.info('Stopping Kafka consumer thread ok...')
-    logger.info("Application shutdown")
+        logger.info(
+            'Stopping Kafka consumer thread ok pid=%s timestamp=%s elapsed_seconds=%.3f',
+            os.getpid(), time.time(), time.monotonic() - shutdown_started_at,
+        )
+    logger.info(
+        'Application shutdown pid=%s timestamp=%s',
+        os.getpid(), time.time(),
+    )

@@ -92,7 +92,8 @@ def file_api_task_callback(payload: dict, consumer_info: dict) -> bool:
 
     # 根据文件类型，大小进行分类
     contents = parse_manager.file_api_retrieve_file(file_id)
-    if general_util.get_file_type(file_name) in {"xls", "xlsx"}:
+    file_extension = general_util.get_file_type(file_name)
+    if file_extension in {"xls", "xlsx"}:
         try:
             check_excel_safety(contents, file_name)
         except BusinessError as e:
