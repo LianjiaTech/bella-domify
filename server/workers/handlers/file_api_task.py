@@ -12,7 +12,6 @@ from services.constants import (
     GROUP_ID_SHORT_TASK,
     GROUP_ID_DOC_TASK,
     MAX_PARSE_FILE_SIZE_MB,
-    STABLE_PARSE_FILE_SIZE_MB,
 )
 from utils import general_util
 from settings.ini_config import config
@@ -107,28 +106,6 @@ def file_api_task_callback(payload: dict, consumer_info: dict) -> bool:
     except BusinessError as e:
         logger.error(f"File {data.get('id')} BusinessError: {e}")
         parse_manager.callback_file_api(file_id, DOCUMENT_PARSE_FAIL, str(e))
-        return True
-
-    if file_size_m > STABLE_PARSE_FILE_SIZE_MB:
-        try:
-            ak_sha = fetch_ak_sha_by_code(ak_code)
-            file_info["file_meta"] = {
-                "space_code": data.get("space_code", ""),
-                "cuid": data.get("cuid", ""),
-                "cu_name": data.get("cu_name", ""),
-                "ak_code": ak_code,
-                "ak_sha": ak_sha,
-            }
-            if ak_code:
-                parser_context.register_ak_code(ak_code)
-            if ak_sha:
-                parser_context.register_ak_sha(ak_sha)
-            file_info["file_url"] = parse_manager.file_api_get_file_url(file_id)
-            parse_manager.fallback_domtree_and_callback(file_info, contents, callbacks)
-        except Exception as e:
-            logger.error(f"降级解析失败 file_id:{file_id}: {e}")
-            parse_manager.callback_file_api(file_id, DOCUMENT_PARSE_FAIL, str(e))
-            raise
         return True
 
     # 计算groupId

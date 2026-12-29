@@ -10,7 +10,7 @@ file_api_long_task_config = {
     "group_id": GROUP_ID_LONG_TASK, # 大文件任务
     "topic": config.get('KAFKA', 'file_api_topic', fallback=None),
     "callback": file_api_task_callback,
-    "callback_timeout": 20 * 60,  # fallback最多15分钟，预留回调和网络开销
+    "callback_timeout": 20 * 60,  # 大文件解析最多15分钟，预留回调和网络开销
     'max.poll.interval.ms': 25 * 60 * 1000,  # 25min,避免_MAX_POLL_EXCEEDED
 }
 class FileApiLongTaskListener(BaseListener):

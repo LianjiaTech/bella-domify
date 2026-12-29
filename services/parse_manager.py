@@ -20,13 +20,9 @@ from fastapi import HTTPException
 from fastapi.encoders import jsonable_encoder
 
 from doc_parser.context import logger_context, parser_context
-from bella_openapi.bella_trace import TraceContext
 from doc_parser.dom_parser.parsers.excel.converter import XlsxExcelConverter, XlsExcelConverter
 from doc_parser.dom_parser.parsers.pdf.converter import PDFConverter
 from doc_parser.dom_parser.parsers.txt.converter import TxtConverter
-from doc_parser.dom_parser.parsers.fallback.converter import FallbackConverter
-from doc_parser.layout_parser import pdf_parser, xlsx_parser, csv_parser, pic_parser
-from doc_parser.layout_parser import pptx_parser, txt_parser, xls_parser, docx_parser
 from server.protocol.standard_domtree import StandardDomTree
 from services.constants import OPENAI_API_KEY, OPENAPI_HOST
 from services.constants import ParseType
@@ -39,8 +35,6 @@ logger = logger_context.get_logger()
 
 # 开始解析
 DOCUMENT_PARSE_BEGIN = "document_parse_begin"
-# layout解析完毕
-DOCUMENT_PARSE_LAYOUT_FINISH = "document_parse_layout_finish"
 # domtree解析完毕
 DOCUMENT_PARSE_DOMTREE_FINISH = "document_parse_domtree_finish"
 # 全部解析完毕
@@ -57,7 +51,6 @@ FILE_API_URL = config.get('FILEAPI', 'URL')
 
 percent_map = {
     DOCUMENT_PARSE_BEGIN: 0,
-    DOCUMENT_PARSE_LAYOUT_FINISH: 50,
     DOCUMENT_PARSE_DOMTREE_FINISH: 50,
     DOCUMENT_PARSE_FINISH: 100,
     DOCUMENT_PARSE_FAIL: 100,
@@ -78,38 +71,6 @@ def validate_parameters(file_name, file):
     if '.' not in file_name:
         raise ValueError("异常：文件名没有包含后缀")
 
-
-def layout_parse(file_name: str = None, file: bytes = None, task_id=""):
-    # 获取文件后缀
-    file_extension = general_util.get_file_type(file_name)
-    logger.info(f'layout_parse解析开始 文件名：{file_name}')
-
-    # 根据后缀判断文件类型
-    if file_extension == 'pptx':
-        result_json, result_text = pptx_parser.layout_parse(file)
-    elif file_extension == 'pdf':
-        result_json, result_text = pdf_parser.layout_parse(file)
-    elif file_extension == 'docx':
-        result_json, result_text = docx_parser.layout_parse(file)
-    elif file_extension == 'csv':
-        result_json, result_text = csv_parser.layout_parse(file)
-    elif file_extension == 'xlsx':
-        result_json, result_text = xlsx_parser.layout_parse(file)
-    elif file_extension == 'xls':
-        result_json, result_text = xls_parser.layout_parse(file)
-    elif file_extension in ["txt", "md", "json", "jsonl", "py", "c", "cpp", "java", "js", "sh", "xml", "yaml", "html"]:
-        result_json, result_text = txt_parser.layout_parse(file)
-    elif file_extension in ["png", "jpeg", "jpg", "bmp"]:
-        result_json, result_text = pic_parser.layout_parse(file)
-    else:
-        raise ValueError("异常：不支持的文件类型")
-    logger.info(f'layout_parse解析完毕 文件名：{file_name}')
-
-    # 缓存结果
-    if task_id and parser_context.parse_result_cache_provider:
-        parser_context.parse_result_cache_provider.upload_parse_result(task_id, result_json, ParseType.LAYOUT.value)
-
-    return result_json, result_text
 
 
 def domtree_parse(file_name: str = None, file: bytes = None, task_id=""):
@@ -186,89 +147,10 @@ def domtree_parse(file_name: str = None, file: bytes = None, task_id=""):
         raise ValueError("异常：不支持的文件类型")
 
 
-def fallback_domtree_parse(file_id: str, file_name: str, contents: bytes, file_url: str = None):
-    timeout = config.getint('PARSER', 'fallback_timeout', fallback=900)
-    model = config.get('PARSER', 'fallback_model', fallback='').strip()
-    api_url = config.get('PARSER', 'fallback_api_url', fallback='').strip()
-    converter = FallbackConverter(
-        stream=contents,
-        file_id=file_id,
-        file_name=file_name,
-        model=model,
-        timeout=timeout,
-        file_url=file_url,
-        api_url=api_url or None,
-        ak_code=parser_context.get_ak_code(),
-        ak_sha=parser_context.get_ak_sha(),
-        user=parser_context.get_user(),
-        trace_id=TraceContext.trace_id,
-    )
-    return converter.dom_tree_parse()
-
-
-def fallback_domtree_and_callback(file_info, contents: bytes, callbacks: list):
-    file_id = file_info["id"]
-    domtree_result, markdown_result = fallback_domtree_parse(
-        file_id,
-        file_info["filename"],
-        contents,
-        file_url=file_info.get("file_url") or file_info.get("url"),
-    )
-    standard_dom_tree = StandardDomTree.from_domtree_dict(domtree=domtree_result, file_info=file_info)
-    uploaded = file_api_upload_domtree(
-        file_id=file_id,
-        io=io.StringIO(json.dumps(jsonable_encoder(standard_dom_tree.root), ensure_ascii=False)),
-        file_meta=file_info.get("file_meta", {}),
-    )
-    if not isinstance(uploaded, dict) or "error" in uploaded:
-        raise RuntimeError(f"fallback DOM tree upload failed for {file_id}")
-    if parser_context.parse_result_cache_provider:
-        parser_context.parse_result_cache_provider.upload_parse_result(
-            file_id, domtree_result, ParseType.DOMTREE.value
-        )
-        parser_context.parse_result_cache_provider.upload_parse_result(
-            file_id, markdown_result, ParseType.MARKDOWN.value
-        )
-    callback_parse_progress(file_id, DOCUMENT_PARSE_FINISH, callbacks)
-    return domtree_result, markdown_result
-
-
 def worker(func, args, return_dict, key):
     # 在子进程中设置上下文变量的值
     result = func(*args)
     return_dict[key] = result
-
-
-# layout解析
-def layout_parse_and_callback(file_id, file_name: str, contents: bytes, callbacks: list, user_info: dict = None,
-                              parser_context_param=None):
-    try:
-        parser_context.register_all(parser_context_param)
-        # 在子进程中重新设置用户信息
-        if user_info.get('user'):
-            parser_context.register_user(user_info['user'])
-        if user_info.get('ak_code'):
-            parser_context.register_ak_code(user_info['ak_code'])
-        if user_info.get('ak_sha'):
-            parser_context.register_ak_sha(user_info['ak_sha'])
-        logger_context.get_logger().info(
-            f"子进程验证 - ak_code: {parser_context.get_ak_code()}, ak_sha: {parser_context.get_ak_sha()}, user: {parser_context.get_user()}")
-        # 获取版面解析结果
-        layout_result_json, layout_result_text = layout_parse(file_name, contents, file_id)
-        # 解析失败，直接回调
-        if not layout_result_json:
-            logger.warning(f'layout解析失败 file_id {file_id}')
-            return layout_result_text
-
-        if parser_context.parse_result_cache_provider:
-            parser_context.parse_result_cache_provider.upload_parse_result(file_id, layout_result_json, ParseType.LAYOUT.value)
-
-        # 解析完毕回调
-        callback_parse_progress(file_id, DOCUMENT_PARSE_LAYOUT_FINISH, callbacks)
-    except Exception as e:
-        logger.info(f"Exception layout_parse_and_callback: {e}")
-        return ""
-    return layout_result_text, layout_result_json
 
 
 # domtree解析
@@ -471,7 +353,6 @@ def parse_result_layout_and_domtree(file_info, callbacks: list):
         file_name = convert_result["pdf_file_name"]
         pdf_stream = convert_result["pdf_stream"]
 
-    # 按配置选择单一解析模式，避免同时运行 layout 和 DOMTree
     manager = Manager()
     return_dict = manager.dict()
 
@@ -484,16 +365,7 @@ def parse_result_layout_and_domtree(file_info, callbacks: list):
         'ak_sha': parser_context.get_ak_sha()
     }
 
-    parse_mode = config.get('PARSER', 'parse_mode', fallback='domtree').strip().lower()
-    parse_functions = {
-        'layout': ('layout_parse', layout_parse_and_callback),
-        'domtree': ('domtree_parse', domtree_parse_and_callback),
-    }
-    if parse_mode not in parse_functions:
-        logger.warning("未知解析模式 %s，回退到 domtree", parse_mode)
-        parse_mode = 'domtree'
-
-    parse_key, parse_func = parse_functions[parse_mode]
+    parse_key, parse_func = 'domtree_parse', domtree_parse_and_callback
     process = multiprocessing.Process(target=worker, args=(
         parse_func, (file_id, file_name, parse_contents, callbacks, user_info, parser_context),
         return_dict, parse_key))
@@ -514,15 +386,11 @@ def parse_result_layout_and_domtree(file_info, callbacks: list):
     parse_result_raw = dict(return_dict)
 
     raw_result = parse_result_raw.get(parse_key, (None, None))
-    if parse_mode == 'layout':
-        layout_result, domtree_result, markdown_result = raw_result[1], None, None
-    else:
-        layout_result, domtree_result, markdown_result = None, raw_result[0], raw_result[1]
+    domtree_result, markdown_result = raw_result[0], raw_result[1]
 
     # 解析结果缓存
     if parser_context.parse_result_cache_provider:
         for result, parse_type in (
-            (layout_result, ParseType.LAYOUT.value),
             (domtree_result, ParseType.DOMTREE.value),
             (markdown_result, ParseType.MARKDOWN.value),
         ):
@@ -530,8 +398,7 @@ def parse_result_layout_and_domtree(file_info, callbacks: list):
                 parser_context.parse_result_cache_provider.upload_parse_result(file_id, result, parse_type)
 
     # 解析完毕回调
-    selected_result = layout_result if parse_mode == 'layout' else domtree_result
-    status_code = DOCUMENT_PARSE_FINISH if selected_result else DOCUMENT_PARSE_FAIL
+    status_code = DOCUMENT_PARSE_FINISH if domtree_result else DOCUMENT_PARSE_FAIL
 
     # 如果有domtree结果，需要上传到file_api
     if domtree_result:
@@ -553,7 +420,6 @@ def parse_result_layout_and_domtree(file_info, callbacks: list):
     seconds = int(total_time % 60)
     logger.info(f"parse_result_layout_and_domtree 完成解析 file_id:{file_id}, 总耗时: {minutes}分钟{seconds}秒")
     return {
-        "layout_result": layout_result,
         "domtree_result": domtree_result,
         "markdown_result": markdown_result,
     }
@@ -575,14 +441,11 @@ def parse_doc(file_name, contents: bytes, parse_type, strategy: dict):
     parse_type_res = parse_type + "_result"
     # 定义解析函数映射
     parse_functions = {
-        "layout_result": lambda file_name, contents: layout_parse(file_name, contents, task_id)[0],
-        # 只返回layout_result_json
         "domtree_result": lambda file_name, contents: domtree_parse(file_name, contents, task_id)[1],
         # 只返回domtree_parse_result
         "markdown_result": lambda file_name, contents: domtree_parse(file_name, contents, task_id)[2],
         # 只返回markdown_res
         "all_result": lambda file_name, contents: {
-            "layout_result": layout_parse(file_name, contents, task_id)[0],
             "domtree_result": domtree_parse(file_name, contents, task_id)[1],
             "markdown_result": domtree_parse(file_name, contents, task_id)[2],
         }
@@ -592,7 +455,7 @@ def parse_doc(file_name, contents: bytes, parse_type, strategy: dict):
     if parse_type_res not in parse_functions:
         raise HTTPException(
             status_code=404,
-            detail="parse_type传参异常，枚举值范围[domtree, layout, markdown, all]"
+            detail="parse_type传参异常，枚举值范围[domtree, markdown, all]"
         )
 
     # 根据parse_type_res选择解析函数并执行
@@ -667,13 +530,11 @@ def callback_other_api(file_id, status_code, callback_url, message: str = ""):
 
 def api_get_result_service(file_id, parse_type="all"):
     if parse_type == ParseType.All.value and parser_context.parse_result_cache_provider:
-        layout_cache = parser_context.parse_result_cache_provider.get_parse_result(file_id, ParseType.LAYOUT.value)
         domtree_cache = parser_context.parse_result_cache_provider.get_parse_result(file_id, ParseType.DOMTREE.value)
         markdown_cache = parser_context.parse_result_cache_provider.get_parse_result(file_id, ParseType.MARKDOWN.value)
-        if not layout_cache and not domtree_cache and not markdown_cache:
+        if not domtree_cache and not markdown_cache:
             raise HTTPException(status_code=404, detail="解析结果不存在")
         return {
-            "layout_result": layout_cache,
             "domtree_result": domtree_cache,
             "markdown_result": markdown_cache
         }
