@@ -95,6 +95,8 @@ class BaseListener(KafkaConsumer):
         import time
         started_at = time.monotonic()
         file_id = (payload or {}).get("data", {}).get("id", "")
+        logger.info("Kafka回调开始 topic=%s group=%s file_id=%s callback_timeout_seconds=120",
+                    self.topic, self.group_id, file_id)
         future = self.callback_executor.submit(self.callback, payload, **kwargs)
         try:
             succeeded = future.result(timeout=120)
@@ -102,18 +104,21 @@ class BaseListener(KafkaConsumer):
                         self.topic, self.group_id, file_id, time.monotonic() - started_at, succeeded)
             return succeeded
         except TimeoutError:
+            elapsed = time.monotonic() - started_at
             future.cancel()
             exception_recorder.record("parse_timeout", payload=payload, topic=self.topic,
                                       group_id=self.group_id, timeout_seconds=120)
             self._report_file_api_failure(payload, "解析处理超过120秒，已跳过当前任务")
-            logger.error("Kafka回调超过120秒，跳过当前消息 topic=%s group=%s file_id=%s",
-                         self.topic, self.group_id, file_id)
+            logger.error("Kafka回调超过120秒，跳过当前消息 topic=%s group=%s file_id=%s elapsed_seconds=%.3f",
+                         self.topic, self.group_id, file_id, elapsed)
             return True
         except Exception as error:
+            elapsed = time.monotonic() - started_at
             exception_recorder.record("parse_failed", payload=payload, error=error,
                                       topic=self.topic, group_id=self.group_id)
             self._report_file_api_failure(payload, f"解析处理失败: {error}")
-            logger.exception("Kafka回调异常 topic=%s group=%s file_id=%s", self.topic, self.group_id, file_id)
+            logger.exception("Kafka回调异常 topic=%s group=%s file_id=%s elapsed_seconds=%.3f",
+                             self.topic, self.group_id, file_id, elapsed)
             return True
 
     @staticmethod

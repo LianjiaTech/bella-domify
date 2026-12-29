@@ -135,6 +135,9 @@ class KafkaConsumer:
                         if self.run_callback(payload, **kwargs):
                             # 手动提交偏移量
                             self.consumer.commit(msg)
+                            logger.info("Kafka消息提交offset topic=%s partition=%s offset=%s file_id=%s group=%s",
+                                        self.topic, msg.partition(), msg.offset(),
+                                        payload.get('data', {}).get('id'), self.group_id)
                             logger.info("consumer topic: [%s] partition:[%s] message: %s 消费成功 consumer_group=%s",
                                         self.topic, msg.partition(), message_value, self.group_id)
                         else:
@@ -153,6 +156,9 @@ class KafkaConsumer:
                         logger.error("consumer fail topic: [%s] partition:[%s] 需要研发关注是否需要补偿: %s",
                                      self.topic, msg.partition(), message_value)
                         self.consumer.commit(msg)
+                        logger.info("Kafka消息提交offset topic=%s partition=%s offset=%s file_id=%s group=%s",
+                                    self.topic, msg.partition(), msg.offset(),
+                                    payload.get('data', {}).get('id'), self.group_id)
                     elif payload.get('reconsume_times', 0) != err_cnt:
                         # 本次消费执行失败，重新发送kafka消息
                         payload.update({'reconsume_times': err_cnt})
