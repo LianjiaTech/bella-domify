@@ -144,6 +144,11 @@ class KafkaConsumer:
                         # 不处理，但要提交offset避免重复消费
                         self.consumer.commit(msg)
                         logger.info(
+                            "Kafka消息提交offset topic=%s partition=%s offset=%s file_id=%s group=%s",
+                            self.topic, msg.partition(), msg.offset(),
+                            payload.get('data', {}).get('id'), self.group_id,
+                        )
+                        logger.info(
                             "Message filtered, skipping: topic=[%s] partition=[%s] space_code=%s consumer_group=%s",
                             self.topic, msg.partition(), payload.get('data', {}).get('space_code', ''), self.group_id)
                         continue
@@ -153,6 +158,11 @@ class KafkaConsumer:
                     )
                     if attempts > self.err_retry_max:
                         self.consumer.commit(msg)
+                        logger.info(
+                            "Kafka消息提交offset topic=%s partition=%s offset=%s file_id=%s group=%s",
+                            self.topic, msg.partition(), msg.offset(),
+                            payload.get('data', {}).get('id'), self.group_id,
+                        )
                         self.retry_counter.clear(self.group_id, self.topic, msg.partition(), offset)
                         self._failed_offsets.pop(partition, None)
                         logger.error("Kafka 消费失败，达到处理上限，提交位点并跳过消息 "
@@ -175,6 +185,11 @@ class KafkaConsumer:
 
                     if succeeded:
                         self.consumer.commit(msg)
+                        logger.info(
+                            "Kafka消息提交offset topic=%s partition=%s offset=%s file_id=%s group=%s",
+                            self.topic, msg.partition(), msg.offset(),
+                            payload.get('data', {}).get('id'), self.group_id,
+                        )
                         self.retry_counter.clear(self.group_id, self.topic, msg.partition(), offset)
                         self._failed_offsets.pop(partition, None)
                         logger.info("consumer topic: [%s] partition:[%s] message: %s 消费成功 consumer_group=%s",

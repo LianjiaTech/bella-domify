@@ -1,4 +1,4 @@
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, TimeoutError
 
 from doc_parser.context import logger_context
 from utils.kafka_tool import KafkaConsumer
@@ -89,4 +89,48 @@ class BaseListener(KafkaConsumer):
             return instance
     
     def run_callback(self, payload, **kwargs) -> bool:
-        return self.callback_executor.submit(self.callback, payload, **kwargs).result()
+        import time
+
+        started_at = time.monotonic()
+        file_id = (payload or {}).get("data", {}).get("id", "")
+        logger.info(
+            "Kafka回调开始 topic=%s group=%s file_id=%s callback_timeout_seconds=120",
+            self.topic, self.group_id, file_id,
+        )
+        future = self.callback_executor.submit(self.callback, payload, **kwargs)
+        try:
+            succeeded = future.result(timeout=120)
+            logger.info(
+                "Kafka回调完成 topic=%s group=%s file_id=%s elapsed_seconds=%.3f succeeded=%s",
+                self.topic, self.group_id, file_id,
+                time.monotonic() - started_at, succeeded,
+            )
+            return succeeded
+        except TimeoutError:
+            elapsed = time.monotonic() - started_at
+            self._report_file_api_failure(payload, "解析处理超过120秒，已跳过当前任务")
+            logger.error(
+                "Kafka回调超过120秒，跳过当前消息 topic=%s group=%s file_id=%s elapsed_seconds=%.3f",
+                self.topic, self.group_id, file_id, elapsed,
+            )
+            return True
+        except Exception as error:
+            elapsed = time.monotonic() - started_at
+            self._report_file_api_failure(payload, f"解析处理失败: {error}")
+            logger.exception(
+                "Kafka回调异常 topic=%s group=%s file_id=%s elapsed_seconds=%.3f",
+                self.topic, self.group_id, file_id, elapsed,
+            )
+            return True
+
+    @staticmethod
+    def _report_file_api_failure(payload, message):
+        """Best-effort terminal failure callback for timed-out Kafka tasks."""
+        file_id = (payload or {}).get("data", {}).get("id")
+        if not file_id:
+            return
+        try:
+            from services.parse_manager import DOCUMENT_PARSE_FAIL, callback_file_api
+            callback_file_api(file_id, DOCUMENT_PARSE_FAIL, message)
+        except Exception:
+            logger.exception("File API失败状态上报异常 file_id=%s", file_id)
