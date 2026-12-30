@@ -32,13 +32,14 @@ from settings.ini_config import config
 from utils import general_util
 from utils.docx2pdf_util import convert_docx_to_pdf
 from utils.service_client_util import get_service_client_headers
-from server.common.file_validation import check_excel_safety
 import urllib.parse
 
 logger = logger_context.get_logger()
 
 # 开始解析
 DOCUMENT_PARSE_BEGIN = "document_parse_begin"
+# layout解析完毕
+DOCUMENT_PARSE_LAYOUT_FINISH = "document_parse_layout_finish"
 # domtree解析完毕
 DOCUMENT_PARSE_DOMTREE_FINISH = "document_parse_domtree_finish"
 # 全部解析完毕
@@ -60,6 +61,7 @@ logger.info("解析模式已加载 mode=%s", PARSE_MODE)
 
 percent_map = {
     DOCUMENT_PARSE_BEGIN: 0,
+    DOCUMENT_PARSE_LAYOUT_FINISH: 50,
     DOCUMENT_PARSE_DOMTREE_FINISH: 50,
     DOCUMENT_PARSE_FINISH: 100,
     DOCUMENT_PARSE_FAIL: 100,
@@ -445,8 +447,6 @@ def _parse_file(file_info, callbacks):
         pdf_stream = convert_result["pdf_stream"]
 
     parse_contents = pdf_stream if pdf_stream else contents
-    if general_util.get_file_type(file_name) in {"xls", "xlsx"}:
-        check_excel_safety(parse_contents, file_name)
     user_info = {
         'user': parser_context.get_user(),
         'ak_code': parser_context.get_ak_code(),

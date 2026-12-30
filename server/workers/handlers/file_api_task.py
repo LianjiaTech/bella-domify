@@ -3,7 +3,7 @@ from services.parse_manager import DOCUMENT_PARSE_FAIL
 from doc_parser.context import logger_context, parser_context
 from doc_parser.layout_parser import pptx_parser, docx_parser, pdf_parser
 from server.common.exception import BusinessError
-from server.common.file_validation import check_file_size, check_excel_safety
+from server.common.file_validation import check_file_size
 from services import parse_manager
 from utils.openapi_util import fetch_ak_sha_by_code
 from services.constants import (
@@ -99,14 +99,6 @@ def file_api_task_callback(payload: dict, consumer_info: dict) -> bool:
 
     # 根据文件类型，大小进行分类
     contents = parse_manager.file_api_retrieve_file(file_id)
-    file_extension = general_util.get_file_type(file_name)
-    if file_extension in {"xls", "xlsx"}:
-        try:
-            check_excel_safety(contents, file_name)
-        except BusinessError as e:
-            logger.error(f"File {file_id} Excel row limit check failed: {e}")
-            parse_manager.callback_file_api(file_id, DOCUMENT_PARSE_FAIL, str(e))
-            return True
     # 检查文档准入标准
     group_id_analysis_info = None
     try:
@@ -123,17 +115,21 @@ def file_api_task_callback(payload: dict, consumer_info: dict) -> bool:
     consumer_group_id = consumer_info['group_id']
     # 如果是隔离消费者，提取基础group_id进行匹配
     base_group_id = consumer_group_id.split('_isolated_')[0] if '_isolated_' in consumer_group_id else consumer_group_id
-    
+
     if base_group_id == file_group_id:
         logger.info(f"parser开始解析. file_id:{file_id} file_group_id:{file_group_id}")
+
+        # 获取ak_sha
         ak_sha = fetch_ak_sha_by_code(ak_code)
-        file_info["file_meta"] = {
+
+        file_meta = {
             "space_code": data.get("space_code", ""),
             "cuid": data.get("cuid", ""),
             "cu_name": data.get("cu_name", ""),
             "ak_code": ak_code,
-            "ak_sha": ak_sha,
+            "ak_sha": ak_sha
         }
+        file_info["file_meta"] = file_meta
         parse_manager.parse_result_layout_and_domtree(file_info, callbacks)
     return True
 
